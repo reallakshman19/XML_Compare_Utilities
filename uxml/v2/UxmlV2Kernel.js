@@ -12,7 +12,7 @@
  *   - runStage: pure stages return ops; the kernel enforces locks, declared
  *     layers and determinism, then seals the next revision.
  * Schema note: D:/CodeD/topofix-agents/roadmap/UXML-SCHEMA-V2.md (sections 1-8).
- * E5a (28 Nov 2026): the same results, faster (step 10's UXML stage on EF-05 went from 24 s to 8 s): a faster SHA-256,
+ * E5a (28 Nov 2026): the same results, faster (step 10's UXML stage on EF-05 went from 21.6 s to 7.3 s): a faster SHA-256,
  * no second hash of a document the kernel has just sealed or verified and that has not changed since, one entity index
  * for all of a stage's ops. tests/uxml-v2-kernel-speed.test.mjs runs this kernel beside the one before it.
  */
