@@ -59,6 +59,8 @@ test('canonicalJson: the same text as before, and the same refusals', () => {
     const v = value(0);
     same(k => k.canonicalJson(v), `value ${i}`);
   }
+  // arrays with holes and undefined items (round 3 builds arrays in a loop): the same text or refusal as before
+  for (const v of [[1, , 2], [, ], new Array(3), [undefined], [[, 1], {a: [, ]}]]) same(k => k.canonicalJson(v), 'holes');
   for (const bad of [{a: NaN}, {a: [1, Infinity]}, {a: () => 1}, [undefined], {a: {b: Symbol('s')}}])
     same(k => k.canonicalJson(bad), 'refusal');
 });
@@ -284,7 +286,7 @@ test('objects shared through an entity\'s own fields: sealing, verifying and ass
       const c = d.pipelines[0].components.find(x => (x.restraints || []).length);
       c.values.x = c.restraints[0];
     },
-    'two components share one values object': d => { const c = d.pipelines[0].components; c[2].values = c[1].values; },
+    'component lineage holds the next component': d => { const c = d.pipelines[0].components; c[1].lineage = {...c[1].lineage, next: c[2]}; },
   };
   for (const [name, share] of Object.entries(shapes)) {
     same(k => {
@@ -297,5 +299,31 @@ test('objects shared through an entity\'s own fields: sealing, verifying and ass
       try { k.assertValid(doc); valid = 'accepted'; } catch (e) { valid = e.code; }
       return {first, again: k.verifyDocument(doc), valid};
     }, name);
+  }
+});
+
+// Review of PR 324, round 3: a value nested thousands deep. Wherever the kernel before E5a sealed and verified it, this
+// one does too, with the same id and result; it goes at least as deep for arrays and for objects. Fresh processes, so
+// the test runner's own stack does not count.
+test('values nested thousands deep: the same id and result as before, and at least as deep', () => {
+  const urls = {before: new URL('../fixtures/uxml-v2-kernel/UxmlV2Kernel.before-e5a.js', import.meta.url).href,
+    now: new URL('../uxml/v2/UxmlV2Kernel.js', import.meta.url).href};
+  const run = (kernel, depth, arrays) => {
+    const script = `const k = await import(${JSON.stringify(kernel)}); let t = '1';
+      for (let i = 0; i < ${depth}; i++) t = ${arrays} ? '[' + t + ']' : '{"a":' + t + '}';
+      const d = JSON.parse('{"schemaVersion":"uxml-topology-v2","revision":{"seq":0},"retiredUids":[],"pipelines":[{"uid":"u:p","lineage":{},"values":{"X":{"src":"stage","v":' + t + '}}}]}');
+      let out; try { k.sealDocument(d); out = d.revision.id + ' ' + JSON.stringify(k.verifyDocument(d)); } catch (e) { out = e.name; }
+      process.stdout.write(out);`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'});
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  for (const arrays of [true, false]) {
+    for (const depth of [100, 1500, 2000, 2200]) {
+      const was = run(urls.before, depth, arrays);
+      assert.match(was, /^r:/, `the kernel before E5a handles ${depth} deep`);
+      assert.equal(run(urls.now, depth, arrays), was, `${arrays ? 'arrays' : 'objects'} ${depth} deep`);
+    }
+    assert.match(run(urls.now, 3000, arrays), /^r:/, `${arrays ? 'arrays' : 'objects'} 3000 deep`);
   }
 });

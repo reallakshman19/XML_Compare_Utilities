@@ -180,7 +180,16 @@ function canonical(value, seen) {
         if (seen.objects.has(value)) seen.shared = true;
         seen.objects.add(value);
       }
-      if (Array.isArray(value)) return '[' + value.map(v => canonical(v, seen)).join(',') + ']';
+      if (Array.isArray(value)) {
+        // A plain loop, not .map: one stack frame per level, so a deeply nested value goes at least as deep as before
+        // E5a (review of PR 324). A hole gives an empty item, as .map(...).join(',') did.
+        let out = '[';
+        for (let i = 0; i < value.length; i += 1) {
+          if (i) out += ',';
+          if (i in value) out += canonical(value[i], seen);
+        }
+        return out + ']';
+      }
       // E5a: the same text as keys.filter(defined).sort().map(...).join(','), built in one loop.
       const keys = Object.keys(value).sort();
       let out = '{', first = true;
