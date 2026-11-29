@@ -262,3 +262,40 @@ test('one entity object in two places: sealing and verifying give the same probl
     }, name);
   }
 });
+
+// Review of PR 324, round 2: inputs that are neither text nor bytes are refused as before, not given a hash.
+test('sha256Hex on inputs that are not text: the same hash or the same refusal as before', () => {
+  const inputs = {
+    arrayBuffer: () => new ArrayBuffer(8), dataView: () => new DataView(new ArrayBuffer(8)), number: () => 5,
+    object: () => ({}), boolean: () => true, null: () => null, array: () => [1, 2, 300], uint8: () => new Uint8Array([1, 2]),
+    buffer: () => Buffer.from('abc'), uint16: () => new Uint16Array([1, 513]), empty: () => new Uint8Array(0),
+  };
+  for (const [name, make] of Object.entries(inputs)) same(k => k.sha256Hex(make()), name);
+});
+
+// Review of PR 324, round 2: an object an entity's own fields share with another entity can change the first one
+// after its `h` was written; sealing then verifying must report what it reported before.
+test('objects shared through an entity\'s own fields: sealing, verifying and assertValid as before', () => {
+  const base = read();
+  const shapes = {
+    'pipeline field holds its components': d => { d.pipelines[0].extra = d.pipelines[0].components; },
+    'pipeline field holds a component': d => { d.pipelines[0].extra = [d.pipelines[0].components[1]]; },
+    'component value holds a restraint': d => {
+      const c = d.pipelines[0].components.find(x => (x.restraints || []).length);
+      c.values.x = c.restraints[0];
+    },
+    'two components share one values object': d => { const c = d.pipelines[0].components; c[2].values = c[1].values; },
+  };
+  for (const [name, share] of Object.entries(shapes)) {
+    same(k => {
+      const doc = k.clone(base);
+      for (const {entity} of k.walkEntities(doc)) delete entity.h; // a new document: no hash written yet
+      share(doc);
+      k.sealDocument(doc);
+      const first = k.verifyDocument(doc);
+      let valid;
+      try { k.assertValid(doc); valid = 'accepted'; } catch (e) { valid = e.code; }
+      return {first, again: k.verifyDocument(doc), valid};
+    }, name);
+  }
+});

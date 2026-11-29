@@ -131,6 +131,9 @@ const longSeen = [];
 /** SHA-256 of the UTF-8 bytes of `text` (or of a Uint8Array), as lowercase hex. */
 export function sha256Hex(input) {
   if (typeof input !== 'string') {
+    // Bytes: a Uint8Array or another array-like with a whole length. Anything else (ArrayBuffer, DataView, a number, an
+    // object) is refused, as before E5a (review of PR 324: it must not get a hash that is not of its bytes).
+    if (!Number.isInteger(input.length) || input.length < 0) throw new RangeError('sha256Hex: give a string or bytes');
     const buf = room(input.length);
     buf.set(input);
     return digest(buf, input.length);
@@ -161,6 +164,10 @@ const keyText = k => {
 };
 /** Keys sorted, arrays in meaning order, JS shortest numbers; refuses NaN/undefined. */
 export function canonicalJson(value) {
+  return canonical(value, null);
+}
+/** canonicalJson; `seen` (or null) collects the objects met, and seen.shared is set when one is met twice. */
+function canonical(value, seen) {
   if (value === null) return 'null';
   switch (typeof value) {
     case 'number':
@@ -169,14 +176,18 @@ export function canonicalJson(value) {
     case 'string': return JSON.stringify(value);
     case 'boolean': return value ? 'true' : 'false';
     case 'object': {
-      if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+      if (seen) {
+        if (seen.objects.has(value)) seen.shared = true;
+        seen.objects.add(value);
+      }
+      if (Array.isArray(value)) return '[' + value.map(v => canonical(v, seen)).join(',') + ']';
       // E5a: the same text as keys.filter(defined).sort().map(...).join(','), built in one loop.
       const keys = Object.keys(value).sort();
       let out = '{', first = true;
       for (const k of keys) {
         const v = value[k];
         if (v === undefined) continue;
-        out += (first ? '' : ',') + keyText(k) + ':' + canonicalJson(v);
+        out += (first ? '' : ',') + keyText(k) + ':' + canonical(v, seen);
         first = false;
       }
       return out + '}';
@@ -250,16 +261,14 @@ function documentForId(doc) {
 const hashesHeld = new WeakMap();
 /** Stamp every entity `h`, then revision.id = 'r:' + sha256(canonical doc without the id). */
 export function sealDocument(doc) {
-  const objects = new Set();
-  let shared = false; // one entity object in two places: its `h` is written twice, so verify must hash it again
-  for (const {entity, kind} of walkEntities(doc)) {
-    if (objects.has(entity)) shared = true;
-    objects.add(entity);
-    entity.h = entityHash(entity, kind);
-  }
-  const body = canonicalJson(documentForId(doc));
+  for (const {entity, kind} of walkEntities(doc)) entity.h = entityHash(entity, kind);
+  // An object met twice in the document (one entity in two places, or an entity's own fields reaching another entity)
+  // can change an entity after its `h` was written. Then the hashes are not known to hold, and verify checks them in
+  // full (review of PR 324). JSON documents (the reader's, and every copy the kernel seals) share no objects.
+  const seen = {objects: new Set(), shared: false};
+  const body = canonical(documentForId(doc), seen);
   doc.revision.id = 'r:' + sha256Hex(body);
-  if (shared) hashesHeld.delete(doc);
+  if (seen.shared) hashesHeld.delete(doc);
   else hashesHeld.set(doc, {body, id: doc.revision.id});
   return doc;
 }
