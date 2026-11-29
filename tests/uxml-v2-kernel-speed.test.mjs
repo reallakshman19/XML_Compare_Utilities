@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import * as now from '../uxml/v2/UxmlV2Kernel.js';
 import * as before from '../fixtures/uxml-v2-kernel/UxmlV2Kernel.before-e5a.js';
 import {readPsi116V2} from '../uxml/v2/UxmlV2Psi116Reader.js';
@@ -215,4 +216,49 @@ test('a stage, apply or undo on a document changed after it was sealed: refused 
   same(k => { const d = k.sealDocument(k.clone(good.uxml)); return k.undoDelta(changed(d), good.delta); }, 'undo on changed');
   same(k => k.applyDelta(sealed, {...good.delta, result: 'r:' + '0'.repeat(64)}), 'apply to a wrong result');
   same(k => k.applyDelta(sealed, {...good.delta, ops: good.delta.ops.slice(1)}), 'apply with an op missing');
+});
+
+// Review of PR 324: a long text of 3-byte characters was cut short when the kernel's buffer had to grow to it. The
+// buffer's history matters, so each text is hashed first thing in a fresh process.
+test('sha256Hex: long texts of 3-byte characters, each in a fresh process, give node:crypto hex', () => {
+  const kernel = new URL('../uxml/v2/UxmlV2Kernel.js', import.meta.url).href;
+  const texts = [['中', 50000], ['…', 100000], ['中', 6000000], ['中', 21846], ['中a', 30000], ['ab中', 40000]];
+  for (const [unit, n] of texts) {
+    const script = `import {sha256Hex} from ${JSON.stringify(kernel)}; process.stdout.write(sha256Hex(${JSON.stringify(unit)}.repeat(${n})));`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'});
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, sha(unit.repeat(n)), `${JSON.stringify(unit)} x ${n}`);
+  }
+  for (let n = 21800; n < 21900; n += 7) assert.equal(now.sha256Hex('中'.repeat(n)), sha('中'.repeat(n)), `中 x ${n}`);
+});
+
+// Review of PR 324: a verify that finds a problem must not let the next verify skip the hash checks.
+test('an entity hash that is wrong while the revision id matches the body: refused on every verify, as before', () => {
+  const base = read();
+  same(k => {
+    const doc = k.sealDocument(k.clone(base));
+    doc.pipelines[0].components[1].h = '0'.repeat(32);
+    const body = {...doc, revision: {...doc.revision}};
+    delete body.revision.id;
+    doc.revision.id = 'r:' + k.sha256Hex(k.canonicalJson(body));
+    return {first: k.verifyDocument(doc), again: k.verifyDocument(doc), third: k.verifyDocument(doc)};
+  }, 'wrong h, matching id');
+});
+
+// Review of PR 324: one entity object in two places gets its `h` written twice when sealed; verify reports the same
+// problems, in the same order, as before.
+test('one entity object in two places: sealing and verifying give the same problems in the same order', () => {
+  const base = read();
+  const shapes = {
+    'component also a restraint': d => { const c = d.pipelines[0].components; c[1].restraints = [...(c[1].restraints || []), c[2]]; },
+    'component twice in its list': d => { const c = d.pipelines[0].components; c.push(c[1]); },
+  };
+  for (const [name, share] of Object.entries(shapes)) {
+    same(k => {
+      const doc = k.clone(base);
+      share(doc);
+      k.sealDocument(doc);
+      return {first: k.verifyDocument(doc), again: k.verifyDocument(doc)};
+    }, name);
+  }
 });

@@ -113,12 +113,14 @@ function digest(buf, n) {
   return hex;
 }
 function digestText(text) {
-  // UTF-8 is at most 3 bytes per UTF-16 unit; try the text's length first (ASCII), then the full room.
-  let buf = room(text.length), done = ENCODER.encodeInto(text, buf.subarray(0, buf.length - 72));
+  // UTF-8 is at most 3 bytes per UTF-16 unit; try the text's length first (ASCII), then the full room. The last 72
+  // bytes of the buffer are kept for the padding, so the room asked for is the text's bytes + 72 (review of PR 324).
+  let buf = room(text.length + 72), done = ENCODER.encodeInto(text, buf.subarray(0, buf.length - 72));
   if (done.read < text.length) {
-    buf = room(text.length * 3);
+    buf = room(text.length * 3 + 72);
     done = ENCODER.encodeInto(text, buf.subarray(0, buf.length - 72));
   }
+  if (done.read < text.length) throw new Error('sha256Hex: the text did not fit its buffer'); // cannot happen: 3 bytes per unit
   return digest(buf, done.written);
 }
 // Recent results: short texts (entity fields, uids) in a map that is emptied when full, long ones (whole documents)
@@ -248,10 +250,17 @@ function documentForId(doc) {
 const hashesHeld = new WeakMap();
 /** Stamp every entity `h`, then revision.id = 'r:' + sha256(canonical doc without the id). */
 export function sealDocument(doc) {
-  for (const {entity, kind} of walkEntities(doc)) entity.h = entityHash(entity, kind);
+  const objects = new Set();
+  let shared = false; // one entity object in two places: its `h` is written twice, so verify must hash it again
+  for (const {entity, kind} of walkEntities(doc)) {
+    if (objects.has(entity)) shared = true;
+    objects.add(entity);
+    entity.h = entityHash(entity, kind);
+  }
   const body = canonicalJson(documentForId(doc));
   doc.revision.id = 'r:' + sha256Hex(body);
-  hashesHeld.set(doc, {body, id: doc.revision.id});
+  if (shared) hashesHeld.delete(doc);
+  else hashesHeld.set(doc, {body, id: doc.revision.id});
   return doc;
 }
 
@@ -292,7 +301,7 @@ function verifyWith(doc, justSealed) {
     return out;
   }
   let body = null, held = false;
-  if (justSealed) held = true;
+  if (justSealed) held = hashesHeld.get(doc)?.id === doc.revision?.id; // not held when the seal found a shared object
   else {
     const known = hashesHeld.get(doc);
     if (known && known.id === doc.revision?.id) {
