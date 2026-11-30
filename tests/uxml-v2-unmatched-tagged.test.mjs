@@ -9,8 +9,10 @@ import {sha256Hex} from '../uxml/v2/UxmlV2Kernel.js';
 import {readPsi116V2} from '../uxml/v2/UxmlV2Psi116Reader.js';
 import {writePsi116FromUxmlV2} from '../uxml/v2/UxmlV2Psi116Writer.js';
 import {runRecordFacts} from '../uxml/v2/UxmlV2RunRecord.js';
+import {xmlNodeBlocks} from '../uxml/v2/supports/ledger/LedgerXmlNodes.js';
 import {tagIds} from '../uxml/v2/supports/SupportsAsChanges.js';
 import {runSupportsStage} from '../uxml/v2/supports/SupportsStage.js';
+import {unmatchedStagedSupportWarnings} from '../uxml/v2/supports/UnmatchedSupports.js';
 import {withoutTransferNote} from '../uxml/v2/transfer/TransferNote.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8');
@@ -36,4 +38,17 @@ test('the review page: a Run record without a comparison says so; one with a com
   assert.ok(runRecordFacts({...base, compare: {equal: true, nodesDiffer: 0, fields: {}}}).includes('XML equal to today\'s route'));
   assert.ok(runRecordFacts({...base, compare: {equal: false, nodesDiffer: 2, fields: {ElementLengthMm: 2}}})
     .includes('differs from today\'s route on 2 node(s): ElementLengthMm'));
+});
+
+// E5b follow-up (review of PR 325): the warnings read nodes with the ledger's own pattern, and only <Node> elements count:
+// a <NodeXxx> element outside a node must not start one (its <Type> would hide a missing restraint).
+test('only <Node> elements are nodes: <NodeNumber>, <NodeName>, <Nodes> and <NodeXxx> never are', () => {
+  const xml = '<Pipeline><Nodes><Node><NodeNumber>10</NodeNumber><NodeName>A</NodeName></Node>'
+    + '<NodeExtra><Type>GUI</Type></NodeExtra>'
+    + '<Node uxid="u:2"\n  ><NodeNumber>20</NodeNumber></Node><Node\t><NodeNumber>30</NodeNumber><Type>GUI</Type></Node></Nodes></Pipeline>';
+  assert.deepEqual([...xmlNodeBlocks(xml)].map((m) => m[1].match(/<NodeNumber>(\d+)/)[1]), ['10', '20', '30']);
+  const ledger = {groups: [{id: 'g', entries: [{type: 'SUPPORT', name: 'PS-1', branchName: '/L'}]}],
+    records: [20, 30].map((n, i) => ({groupId: 'g', xmlIndex: i + 2, xmlNodeNumber: n, xmlBranch: '/L', distanceMm: 1.5, derivedSupportTypes: ['GUIDE']}))};
+  // Node 20 has no GUIDE written: a near miss. Node 30 has it. The <Type> in <NodeExtra> belongs to no node.
+  assert.deepEqual(unmatchedStagedSupportWarnings(ledger, 1, xml).map((d) => [d.code, d.nearestNode]), [['SUPPORT_NEAR_MISS', 20]]);
 });

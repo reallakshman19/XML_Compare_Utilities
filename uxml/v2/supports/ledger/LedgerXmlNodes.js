@@ -65,17 +65,22 @@ function descriptorFromNodeBlock(body, charIndex, xmlIndex, branchPositions) {
   };
 }
 
+/**
+ * The <Node> blocks of an XML in document order (match[1] is the body); the ledger's xmlIndex is the 1-based position here.
+ * Shared with UnmatchedSupports.js so the warnings read the same nodes the ledger numbered (E5b follow-up, 30 Nov 2026).
+ */
+export const xmlNodeBlocks = (sourceText) => String(sourceText ?? '').matchAll(/<Node\b[^>]*>([\s\S]*?)<\/Node>/gi);
+
 export function parseStandaloneDtxrXmlNodes(sourceText) {
   const source = String(sourceText || '');
   const branchPositions = findXmlBranchPositions(source);
   const nodes = [];
-  const nodeBlockRe = /<Node\b[^>]*>([\s\S]*?)<\/Node>/gi;
-  let match;
-  while ((match = nodeBlockRe.exec(source))) {
+  for (const match of xmlNodeBlocks(source)) {
     nodes.push(descriptorFromNodeBlock(match[1], match.index, nodes.length + 1, branchPositions));
   }
   if (nodes.length) return nodes;
 
+  let match;
   const openingTagRe = /<\s*(?!\/|\?|!)(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)\b[^>]*>/g;
   while ((match = openingTagRe.exec(source))) {
     const attrs = attrsFromTag(match[0]);
