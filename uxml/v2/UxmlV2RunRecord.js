@@ -45,7 +45,9 @@ export function runRecordFacts(record) {
     : 'The UXML XML was released to the CII engine (this record does not say whether the engine then wrote the CII).',
     `${record.model}, run ${record.createdAt} with ${record.stage}`,
     `parity ${p.ok ? 'PASS' : 'HELD'} (${p.comparisons ?? '?'} comparisons, ${p.mismatches ?? '?'} mismatches)`,
-    record.compare?.equal ? 'XML equal to today\'s route' : `differs from today's route on ${record.compare?.nodesDiffer ?? '?'} node(s): ${Object.keys(record.compare?.fields || {}).join(', ') || 'branch values'}`,
+    // E5b (30 Nov 2026): 3D_Converters writes compare: null when today's route did not run (UXML route on).
+    record.compare === null ? 'not compared with today\'s route (it did not run in this Run)'
+      : record.compare?.equal ? 'XML equal to today\'s route' : `differs from today's route on ${record.compare?.nodesDiffer ?? '?'} node(s): ${Object.keys(record.compare?.fields || {}).join(', ') || 'branch values'}`,
     ...(record.document?.refusal ? [`UXML document not made (${record.document.refusal}): today's gasket drop ran on the XML text.`] : []),
     ...(record.document?.removed ? [`UXML document: the source was read once (revision ${String(record.document.sourceRevision).slice(0, 12)}); `
       + `the gasket drop removed ${record.document.removed.length} node(s) before the supports stage (revision ${String(record.document.revision).slice(0, 12)}).`] : [])];

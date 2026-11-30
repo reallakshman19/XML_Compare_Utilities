@@ -13,10 +13,14 @@ const supportEntries = (group) => (group?.entries || []).filter((entry) => SUPPO
 const fmt = (point) => (point ? `${point.x} ${point.y} ${point.z}` : 'no position');
 const KIND_TYPES = { REST: ['+Y', 'Y'], GUIDE: ['GUI'], LINESTOP: ['LIM'], LIMIT: ['LIM'], ANCHOR: ['A', 'ANC'], SPRING: ['Y', '+Y'] };
 
-/** Restraint types per <Node>, in document order (1-based like the ledger's xmlIndex). */
+/**
+ * Restraint types per <Node>, in document order (1-based like the ledger's xmlIndex). A node may carry attributes: under
+ * locks the stage runs on XML whose nodes carry their document id (<Node uxid="...">, SupportsAsChanges.js tagIds).
+ * E5b, 30 Nov 2026: those nodes were missed, so a support whose restraint was written got a false SUPPORT_NEAR_MISS.
+ */
 function nodeRestraintTypes(xmlText) {
   const out = [null];
-  for (const node of String(xmlText ?? '').matchAll(/<Node>([\s\S]*?)<\/Node>/g)) {
+  for (const node of String(xmlText ?? '').matchAll(/<Node(?=[\s>])[^>]*>([\s\S]*?)<\/Node>/g)) {
     out.push(new Set([...node[1].matchAll(/<Type>([^<]*)<\/Type>/g)].map((m) => m[1].trim().toUpperCase())));
   }
   return out;
