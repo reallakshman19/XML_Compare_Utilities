@@ -35,10 +35,10 @@ export function runRecordXmlMatch(record, xmlText) {
   return null;
 }
 
-/** Plain lines about the Run, for the page. */
 /** 'held' (parity failed: no CII) or 'released-to-engine'; records before 17 Nov have no outcome: taken from parity. */
 export const runOutcome = record => record.outcome || (record.parity?.ok ? 'released-to-engine' : 'held');
 
+/** Plain lines about the Run, for the page. */
 export function runRecordFacts(record) {
   const p = record.parity || {};
   return [runOutcome(record) === 'held' ? 'HELD: this Run wrote no CII (parity failed on the UXML XML).'

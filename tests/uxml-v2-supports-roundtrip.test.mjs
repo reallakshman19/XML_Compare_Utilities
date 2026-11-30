@@ -76,7 +76,8 @@ async function fullStep10(xmlPaths) {
     } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
-  const browser = await chromium.launch({headless: true});
+  // U3B_CHROMIUM may name the browser executable when Playwright's own build is not installed (as step10-in-chromium.mjs).
+  const browser = await chromium.launch({headless: true, ...(process.env.U3B_CHROMIUM ? {executablePath: process.env.U3B_CHROMIUM} : {})});
   try {
     const page = await browser.newPage();
     const missing = [];

@@ -305,6 +305,8 @@ test('objects shared through an entity\'s own fields: sealing, verifying and ass
 // Review of PR 324, round 3: a value nested thousands deep. Wherever the kernel before E5a sealed and verified it, this
 // one does too, with the same id and result; it goes at least as deep for arrays and for objects. Fresh processes, so
 // the test runner's own stack does not count.
+// The kernel before E5a reaches about 2270 levels of objects (2970 of arrays) on Node 22 with its default stack: compared
+// up to 2000, so the old kernel's own limit never decides the test (E5b follow-up, 30 Nov 2026).
 test('values nested thousands deep: the same id and result as before, and at least as deep', () => {
   const urls = {before: new URL('../fixtures/uxml-v2-kernel/UxmlV2Kernel.before-e5a.js', import.meta.url).href,
     now: new URL('../uxml/v2/UxmlV2Kernel.js', import.meta.url).href};
@@ -319,7 +321,7 @@ test('values nested thousands deep: the same id and result as before, and at lea
     return r.stdout;
   };
   for (const arrays of [true, false]) {
-    for (const depth of [100, 1500, 2000, 2200]) {
+    for (const depth of [100, 1000, 1500, 2000]) {
       const was = run(urls.before, depth, arrays);
       assert.match(was, /^r:/, `the kernel before E5a handles ${depth} deep`);
       assert.equal(run(urls.now, depth, arrays), was, `${arrays ? 'arrays' : 'objects'} ${depth} deep`);

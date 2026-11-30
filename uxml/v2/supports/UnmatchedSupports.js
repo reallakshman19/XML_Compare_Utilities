@@ -7,6 +7,8 @@
 //                      tolerance, and the node's final restraints lack the support's kind: label attached, restraint missing.
 //   SUPPORT_ORPHAN     no node took the group, and the support belongs to a line of this XML (the nearest node is named).
 // Supports on lines that are not in this XML are other systems and are not reported.
+import { xmlNodeBlocks } from './ledger/LedgerXmlNodes.js';
+
 const SUPPORT_ENTRY_TYPES = new Set(['SUPPORT', 'ATTA']);
 const norm = (value) => String(value ?? '').trim().toUpperCase().replace(/^\/+/, '');
 const supportEntries = (group) => (group?.entries || []).filter((entry) => SUPPORT_ENTRY_TYPES.has(String(entry?.type || '').toUpperCase()));
@@ -14,13 +16,14 @@ const fmt = (point) => (point ? `${point.x} ${point.y} ${point.z}` : 'no positio
 const KIND_TYPES = { REST: ['+Y', 'Y'], GUIDE: ['GUI'], LINESTOP: ['LIM'], LIMIT: ['LIM'], ANCHOR: ['A', 'ANC'], SPRING: ['Y', '+Y'] };
 
 /**
- * Restraint types per <Node>, in document order (1-based like the ledger's xmlIndex). A node may carry attributes: under
- * locks the stage runs on XML whose nodes carry their document id (<Node uxid="...">, SupportsAsChanges.js tagIds).
- * E5b, 30 Nov 2026: those nodes were missed, so a support whose restraint was written got a false SUPPORT_NEAR_MISS.
+ * Restraint types per <Node>, in document order, read with the ledger's own node pattern so index i is the ledger's
+ * xmlIndex i. A node may carry attributes: under locks the stage runs on XML whose nodes carry their document id
+ * (<Node uxid="...">, SupportsAsChanges.js tagIds). E5b, 30 Nov 2026: those nodes were missed, so a support whose
+ * restraint was written got a false SUPPORT_NEAR_MISS.
  */
 function nodeRestraintTypes(xmlText) {
   const out = [null];
-  for (const node of String(xmlText ?? '').matchAll(/<Node(?=[\s>])[^>]*>([\s\S]*?)<\/Node>/g)) {
+  for (const node of xmlNodeBlocks(xmlText)) {
     out.push(new Set([...node[1].matchAll(/<Type>([^<]*)<\/Type>/g)].map((m) => m[1].trim().toUpperCase())));
   }
   return out;
