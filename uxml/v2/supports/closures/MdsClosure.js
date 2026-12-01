@@ -1,4 +1,5 @@
 import { PLAIN_DOCUMENT, childText, childrenByName, createElement, elementsByName, parsePlainXml, serializePlainXml } from '../PlainDom.js';
+import { auditNode, auditSource, recordRestraintWrite } from '../RestraintAudit.js';
 
 const CARRIER_TYPES = new Set(['ANCI', 'ATTA']);
 const GOVERNED_KINDS = Object.freeze(['REST', 'GUIDE', 'LINESTOP']);
@@ -58,13 +59,15 @@ function observedFallback(kind, id, value, onDecision) {
   return kind;
 }
 
-function evidenceByKind(record, config, core) {
+// E5c: `onSelected(kind, member, decision)` (optional) is told which member decided each kind, for the restraint audit.
+function evidenceByKind(record, config, core, onSelected = null) {
   const result = new Map();
   for (const member of Array.isArray(record?.positionMembers) ? record.positionMembers : []) {
-    // Today's call supplies an observer even when the audit journal is absent.
-    const kind = supportKindFromMember(member, config, () => {}, core);
+    let decision;
+    const kind = supportKindFromMember(member, config, (value) => { decision = value; }, core);
     if (kind && !result.has(kind)) {
       result.set(kind, memberAttributes(member));
+      onSelected?.(kind, member, decision);
     }
   }
   // Aggregated derived kinds are generated labels: they only stand in when no
@@ -124,18 +127,28 @@ function missingEntries(node, evidence, config, core) {
   return { kinds, entries };
 }
 
-function closeNode(node, xmlIndex, byIndex, config, core, stats, diagnostics) {
+/** E5c: today's audit event for the MDS closure's appended restraints: the member behind each kind and its output places. */
+function mdsWriteDetails(record, before, entries, selected) {
+  return { stage: 'mds-closure', method: record.matchType, entries: [...Array(before.restraints.length).fill(null), ...entries],
+    sources: [...selected.entries()].map(([kind, source]) => ({ ...source,
+      outputOrdinals: entries.flatMap((entry, index) => (entry.supportKind === kind ? [before.restraints.length + index] : [])) })) };
+}
+
+function closeNode(node, xmlIndex, byIndex, config, core, stats, diagnostics, audit) {
   const componentType = childText(node, 'ComponentType').toUpperCase();
   if (!CARRIER_TYPES.has(componentType)) return;
   const record = byIndex.get(xmlIndex);
   if (!record || !String(record.status || '').startsWith('RESOLVED_')) return;
-  const evidence = evidenceByKind(record, config, core);
+  const selected = new Map();
+  const evidence = evidenceByKind(record, config, core, audit ? (kind, member, decision) => selected.set(kind, auditSource(audit.audit, member, decision)) : null);
   if (!evidence.size) return;
 
   const { kinds, entries } = missingEntries(node, evidence, config, core);
   if (!entries.length) return;
+  const before = audit ? auditNode(audit.root, node) : null;
   const appended = appendGeneratedEntries(node, entries, config, core);
   if (!appended) return;
+  if (before) recordRestraintWrite(audit.audit, before, audit.root, node, mdsWriteDetails(record, before, entries, selected));
   stats.mdsPositionNodesChanged += 1;
   if (kinds.includes('REST')) stats.mdsRestRestraintsAdded += 1;
   if (kinds.includes('GUIDE')) stats.mdsGuideRestraintsAdded += 1;
@@ -147,7 +160,8 @@ function parseFailure(source, stats) {
   return { xmlText: source, changed: false, stats, diagnostics: [{ type: 'mds-position-restraint-closure-skipped', reason: 'XML parse failed' }] };
 }
 
-export function closeGovernedMdsPositionRestraintsXml(xmlText, stagedJsonText, config = {}, core) {
+// E5c: `audit` (RestraintAudit.js, optional) receives today's write events; the XML is the same with or without it.
+export function closeGovernedMdsPositionRestraintsXml(xmlText, stagedJsonText, config = {}, core, audit = null) {
   const source = String(xmlText ?? '');
   const stats = {
     mdsPositionNodesChanged: 0,
@@ -184,7 +198,7 @@ export function closeGovernedMdsPositionRestraintsXml(xmlText, stagedJsonText, c
   for (const branch of branches) {
     for (const node of childrenByName(branch, 'Node')) {
       xmlIndex += 1;
-      closeNode(node, xmlIndex, byIndex, config, core, stats, diagnostics);
+      closeNode(node, xmlIndex, byIndex, config, core, stats, diagnostics, audit ? { audit, root } : null);
     }
   }
 

@@ -6,6 +6,7 @@
 // After the parent loop: today's preview run parity rows (process block and node facts, PreviewRunParity.js), then the finish.
 // After DTXR: today's process parity (second preview, bore from OD, source walls, transfer protection; process/).
 // At the end: warnings for staged supports that did not become restraints (UnmatchedSupports.js).
+// E5c (Owner 1 Dec 2026): restraintAudit true also returns the restraint audit's records (RestraintAudit.js).
 import { childText, elementsByName, parsePlainXml, serializePlainXml } from './PlainDom.js';
 import { toFiniteNumber } from './config/EnrichmentConfig.js';
 import { branchEngineeringPass, measureElementLengthsFromFinalNumbering } from '../engineering/BranchPass.js';
@@ -16,6 +17,7 @@ import { engineeringProvenance } from '../engineering/EngineeringProvenance.js';
 import { runProcessParityStep } from './process/ProcessParityStep.js';
 import { restoreTransferSupports, snapshotTransferSupports } from './process/TransferSupportsKeep.js';
 import { unmatchedStagedSupportWarnings } from './UnmatchedSupports.js';
+import { createRestraintAudit } from './RestraintAudit.js';
 import {
   closeGovernedAttaDefaultRestraintsXml, closeGovernedMdsPositionRestraintsXml, createRealCore, enrichStandaloneDtxrAnnotations,
   parentSupportLoop,
@@ -42,22 +44,33 @@ function restraintsLast(xmlText) {
   return moved ? serializePlainXml(doc) : xmlText;
 }
 
+/** E5c: the sub-stage XMLs under today's journal stage names (transfer-supports only when the keep changed nodes, as today). */
+function auditRecords(stages, keptSupports, audit) {
+  const named = { 'parent-enrichment': stages['01-parent-enrichment'], 'dtxr-enrichment': stages['02-dtxr-enrichment'],
+    'process-parity': stages['02b-process-parity'], 'atta-default': stages['03-atta-default'], 'mds-closure': stages['04-mds-closure'],
+    ...(keptSupports.kept.length ? { 'transfer-supports': keptSupports.xmlText } : {}) };
+  return { stages: named, events: audit.events };
+}
+
 /**
  * @param {{xmlText: string, stagedJsonText?: string, supportConfig?: object, masters?: {materialMapRows?: object[]},
  *          diagnostics?: object[], lengthsFromFinalNumbering?: boolean,
- *          previewRunParity?: boolean, processParity?: boolean, unmatchedSupportWarnings?: boolean}} input
+ *          previewRunParity?: boolean, processParity?: boolean, unmatchedSupportWarnings?: boolean, restraintAudit?: boolean}} input
  * @returns {{xmlText: string, stages: Record<string, string>, config: object, stats: object, diagnostics: object[],
  *            provenance: {rows: object[], counts: object}, engineeringProvenance: {rows: object[], counts: object}}}
  *   provenance: where each support value came from (SupportProvenance.js); engineeringProvenance: where each process, class,
  *   material, wall and weight value came from (engineering/EngineeringProvenance.js).
+ *   restraintAudit (only when asked): {stages, events} for 3D_Converters' restraint audit journal: each sub-stage's XML
+ *   under today's journal stage name, and today's write events (parent loop, DTXR REST, MDS closure).
  */
 export function runSupportsStage({ xmlText, stagedJsonText = '', supportConfig = {}, masters = {}, diagnostics = [], lengthsFromFinalNumbering = true,
-  previewRunParity = true, processParity = true, unmatchedSupportWarnings = true }) {
+  previewRunParity = true, processParity = true, unmatchedSupportWarnings = true, restraintAudit = false }) {
   const core = createRealCore();
   const config = core.parseXmlCiiEnrichmentConfig(JSON.stringify(supportConfig));
   if (Array.isArray(masters.materialMapRows) && masters.materialMapRows.length) config.material.mapRows = masters.materialMapRows;
   const tolerance = toFiniteNumber(config.coordinateTolerance, 1);
   const stats = {};
+  const audit = restraintAudit ? createRestraintAudit(stagedJsonText) : null;
 
   // Support locks in step 10 (Owner 18 Nov): the note's `supports` nodes keep their input restraints (last step below).
   const transferSupports = snapshotTransferSupports(xmlText);
@@ -67,7 +80,7 @@ export function runSupportsStage({ xmlText, stagedJsonText = '', supportConfig =
   const stages = { 'branch-pass': loopStartXmlText };
 
   const parentFrom = diagnostics.length;
-  const loopEnd = parsePlainXml(parentSupportLoop({ sourceXmlText: xmlText, loopStartXmlText, stagedJsonText, config, tolerance, diagnostics }).xmlText);
+  const loopEnd = parsePlainXml(parentSupportLoop({ sourceXmlText: xmlText, loopStartXmlText, stagedJsonText, config, tolerance, diagnostics, audit }).xmlText);
   const parentDiagnostics = diagnostics.slice(parentFrom);
   const parentNumbers = elementsByName(loopEnd.root, 'Node').map((n) => childText(n, 'NodeNumber'));
   const snapshots = { branchPass: loopStartXmlText, parentLoop: serializePlainXml(loopEnd) };
@@ -81,7 +94,7 @@ export function runSupportsStage({ xmlText, stagedJsonText = '', supportConfig =
   // Owner 16 Nov: lengths from the final numbering (= CII element lengths). false = today's labels (gate control only).
   if (lengthsFromFinalNumbering) measureElementLengthsFromFinalNumbering(loopEnd.root, stats);
   stages['01-parent-enrichment'] = serializePlainXml(loopEnd);
-  const dtxr = enrichStandaloneDtxrAnnotations(stages['01-parent-enrichment'], stagedJsonText, supportConfig);
+  const dtxr = enrichStandaloneDtxrAnnotations(stages['01-parent-enrichment'], stagedJsonText, supportConfig, null, audit);
   stages['02-dtxr-enrichment'] = dtxr.text || stages['01-parent-enrichment'];
   // Today's process parity (ProcessParityStep.js); false: without it (gate control only).
   const dtxrXml = stages['02-dtxr-enrichment'];
@@ -92,7 +105,7 @@ export function runSupportsStage({ xmlText, stagedJsonText = '', supportConfig =
   stages['02b-process-parity'] = processed.xmlText;
   const atta = closeGovernedAttaDefaultRestraintsXml(stages['02b-process-parity'], supportConfig);
   stages['03-atta-default'] = atta.xmlText || stages['02b-process-parity'];
-  const mds = closeGovernedMdsPositionRestraintsXml(stages['03-atta-default'], stagedJsonText, supportConfig);
+  const mds = closeGovernedMdsPositionRestraintsXml(stages['03-atta-default'], stagedJsonText, supportConfig, null, audit);
   stages['04-mds-closure'] = restraintsLast(mds.xmlText || stages['03-atta-default']);
 
   for (const [name, step] of [['dtxr', dtxr], ['atta', atta], ['mds', mds]]) {
@@ -114,5 +127,6 @@ export function runSupportsStage({ xmlText, stagedJsonText = '', supportConfig =
   const keptSupports = restoreTransferSupports(stages['04-mds-closure'], transferSupports);
   stats.transferSupportsKept = keptSupports.kept.length;
   diagnostics.push(...keptSupports.diagnostics);
-  return { xmlText: keptSupports.xmlText, stages, config, stats, diagnostics, provenance, engineeringProvenance: engineering };
+  return { xmlText: keptSupports.xmlText, stages, config, stats, diagnostics, provenance, engineeringProvenance: engineering,
+    ...(audit ? { restraintAudit: auditRecords(stages, keptSupports, audit) } : {}) };
 }

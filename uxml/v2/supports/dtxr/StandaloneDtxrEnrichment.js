@@ -1,5 +1,6 @@
 import { PLAIN_DOCUMENT, childText, childrenByName, setChildText, elementsByName, parsePlainXml, serializePlainXml } from '../PlainDom.js';
 import { decideMissingStagedRestRestraint } from './StagedRestraintFallbackPolicy.js';
+import { auditNode, auditSource, recordRestraintWrite } from '../RestraintAudit.js';
 import { buildStandaloneDtxrPositionGroups, buildStandaloneDtxrResolutionLedger, canonicalStandaloneDtxrBranch, standaloneDtxrBranchRelationship } from '../ledger/index.js';
 
 function text(value) {
@@ -22,7 +23,8 @@ function recordsByXmlIndex(records) {
   return new Map((records || []).map((record) => [Number(record.xmlIndex), record]));
 }
 
-function stagedSupportKindsByPath(stagedJsonText, config = {}, core) {
+// E5c: `selections` (optional) gets each staged path's kind and the rule's decision, for the restraint audit (as today).
+function stagedSupportKindsByPath(stagedJsonText, config = {}, core, selections = null) {
   const out = new Map();
   let parsed;
   try { parsed = typeof stagedJsonText === 'string' ? JSON.parse(stagedJsonText) : stagedJsonText; } catch { return out; }
@@ -33,10 +35,10 @@ function stagedSupportKindsByPath(stagedJsonText, config = {}, core) {
     }
     if (!value || typeof value !== 'object') return;
     const attrs = value.attributes && typeof value.attributes === 'object' ? value.attributes : {};
-    // Preserve the recorded callback argument; the audit journal is intentionally out of scope.
     let decision;
     const kind = core.resolveXmlCiiSupportKind(attrs, config,value=>{decision=value;});
     if (kind) out.set(path, kind);
+    if (kind && selections) selections.set(path, { kind, decision });
     if (Array.isArray(value.children)) value.children.forEach((child, index) => visit(child, `${path}.children[${index}]`));
   };
   visit(parsed, '$');
@@ -91,7 +93,8 @@ function restGapAttributes(resolved,node,config,core) {
   return authored[0];
 }
 
-export function materializeMissingStandaloneRestRestraint(document, node, resolved, config = {}, stagedSupportTypes = [], core) {
+// E5c: `audit` ({audit, root, sources}, optional) receives today's write event for an added REST restraint.
+export function materializeMissingStandaloneRestRestraint(document, node, resolved, config = {}, stagedSupportTypes = [], core, audit = null) {
   const existing = childrenByName(node, 'Restraint');
   const supportMapping = core.migrateSupportMappingConfig(config);
   const decision = decideMissingStagedRestRestraint({
@@ -106,8 +109,14 @@ export function materializeMissingStandaloneRestRestraint(document, node, resolv
   const attrs=decision.authority==='staged-json-rest'?restGapAttributes(resolved,node,config,core):{};
   const entries = core.restraintEntriesFromSupportKind('REST', attrs, node, config);
   if (!entries.length) return { added: false, ...decision, reason: 'rest-profile-empty', entries: [] };
+  const before = audit ? auditNode(audit.root, node) : null;
   core.applyXmlRestraints(PLAIN_DOCUMENT, node, entries, config);
   const added = childrenByName(node, 'Restraint').length > 0;
+  if (added && before) {
+    recordRestraintWrite(audit.audit, before, audit.root, node, { stage: 'dtxr-enrichment', entries, policy: decision,
+      policyInputs: { ledgerSupportTypes: resolved?.derivedSupportTypes || [], stagedSupportTypes,
+        jsonRestraintsEnabled: supportMapping.useJsonForRestraints !== false }, sources: audit.sources });
+  }
   return {
     added,
     ...decision,
@@ -143,7 +152,15 @@ function materializedDiagnostic(node, resolved, materialized) {
   };
 }
 
-export function enrichStandaloneDtxrAnnotations(xmlText, stagedJsonText, config = {}, core) {
+/** E5c: today's fallbackAuditSources: every staged path behind a resolved record, with its kind and the rule's decision. */
+function fallbackAuditSources(audit, record, selections) {
+  const paths = [...(record?.sourcePaths || []), ...(record?.positionMembers || []).map((member) => member.sourcePath)].filter(Boolean);
+  return [...new Set(paths)].map((path) => ({ ...auditSource(audit, { path }, selections.get(path)?.decision),
+    evaluatedKind: selections.get(path)?.kind || '', role: 'resolved-source-group' }));
+}
+
+// E5c: `audit` (RestraintAudit.js, optional) receives today's write events; the XML is the same with or without it.
+export function enrichStandaloneDtxrAnnotations(xmlText, stagedJsonText, config = {}, core, audit = null) {
   const source = String(xmlText ?? '');
   const stats = {
     dtxrPositionGroups: 0,
@@ -179,7 +196,8 @@ export function enrichStandaloneDtxrAnnotations(xmlText, stagedJsonText, config 
     };
   }
   const byIndex = recordsByXmlIndex(ledgerResult.records);
-  const kindsByPath = stagedSupportKindsByPath(stagedJsonText, config,core);
+  const selections = audit ? new Map() : null;
+  const kindsByPath = stagedSupportKindsByPath(stagedJsonText, config, core, selections);
   let xmlIndex = 0;
   for (const branch of elementsByName(root, 'Branch')) {
     for (const node of childrenByName(branch, 'Node')) {
@@ -204,6 +222,7 @@ export function enrichStandaloneDtxrAnnotations(xmlText, stagedJsonText, config 
         config,
         supportKindsForRecord(resolved, kindsByPath),
         core,
+        audit ? { audit, root, sources: fallbackAuditSources(audit, resolved, selections) } : null,
       );
       if (materialized.added) {
         stats.stagedRestRestraintsAdded += 1;
