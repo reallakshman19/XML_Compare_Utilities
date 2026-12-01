@@ -21,7 +21,9 @@ export function createRealCore() {
 const REAL = createRealCore();
 
 // Same signatures as the sub-step gate expects; a trailing core passed by a caller is ignored (the real one is used).
+// E5c: an optional restraint audit (RestraintAudit.js) comes after it (the parent loop takes it in its input).
 export const parentSupportLoop = (input) => parentPort(input, REAL);
-export const enrichStandaloneDtxrAnnotations = (xmlText, staged, cfg) => dtxrPort(xmlText, staged, cfg, REAL);
+export const enrichStandaloneDtxrAnnotations = (xmlText, staged, cfg, _core, audit = null) => dtxrPort(xmlText, staged, cfg, REAL, audit);
 export const closeGovernedAttaDefaultRestraintsXml = (xmlText, cfg) => closures.closeGovernedAttaDefaultRestraintsXml(xmlText, cfg, REAL);
-export const closeGovernedMdsPositionRestraintsXml = (xmlText, staged, cfg) => closures.closeGovernedMdsPositionRestraintsXml(xmlText, staged, cfg, REAL);
+export const closeGovernedMdsPositionRestraintsXml = (xmlText, staged, cfg, _core, audit = null) =>
+  closures.closeGovernedMdsPositionRestraintsXml(xmlText, staged, cfg, REAL, audit);

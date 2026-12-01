@@ -1,6 +1,7 @@
 import { PLAIN_DOCUMENT, parsePlainXml, serializePlainXml, elementsByName, childText, childrenByName, setChildText } from '../PlainDom.js';
 import { xmlPositionKey, xmlNodeSupportTags, relaxedSameDtxrPosSupportMatches } from './ParentMatching.js';
 import { buildStagedComponentIndex } from './StagedComponentIndex.js';
+import { auditNode, recordRestraintWrite } from '../RestraintAudit.js';
 import { buildStagedDtxrIndex, resolveXmlCiiNodeDtxr, xmlCiiDtxrPsForNode, xmlCiiDtxrPosForNode, buildStagedDtxrPositionIndex, xmlCiiCalibrateDtxrPositionIndex } from '../dtxr/DtxrResolver.js';
 
 function buildParentIndexes(sourceRoot, stagedJsonText, config, diagnostics, core) {
@@ -41,7 +42,7 @@ function matchNode(node, stagedSupportIndex, tolerance, config, core) {
   const restraints = childrenByName(node, 'Restraint');
   const supportCandidates=stagedMatches.map(match=>({match,entries:core.xmlCiiRestraintEntriesFromSupportMatch(match,node,config)}));
   const combinedTypes = core.dedupeXmlCiiRestraintEntries(supportCandidates.flatMap(candidate=>candidate.entries));
-  return { componentType, positionKey, coordMatches, supportTags, stagedMatches, supportMatchMethod, staged, restraints, combinedTypes };
+  return { componentType, positionKey, coordMatches, supportTags, stagedMatches, supportMatchMethod, staged, restraints, combinedTypes, supportCandidates };
 }
 
 function annotateNode(node, componentType, indexes, root, config, stats, diagnostics) {
@@ -83,7 +84,14 @@ function recordSupportMatch(node, match, diagnostics) {
 
 }
 
-function normalizeNodeRestraints(node, match, config, stats, core) {
+/** E5c: today's audit event for the parent loop's restraint write (enrichment-core.js): each staged match and its entries. */
+function parentWriteDetails(match, targetEntries) {
+  return { stage: 'parent-enrichment', method: match.supportMatchMethod, entries: targetEntries,
+    sources: match.supportCandidates.map(({ match: m, entries }) => ({ path: m.path, name: m.attrs?.NAME || m.component?.name || '',
+      fields: m.attrs || {}, decision: m.auditDecision, outputOrdinals: entries.map((e) => targetEntries.indexOf(e)).filter((i) => i >= 0) })) };
+}
+
+function normalizeNodeRestraints(node, match, config, stats, core, audit, root) {
   const { componentType, staged, restraints, combinedTypes } = match;
   let targetEntries = [];
   if (staged) {
@@ -94,6 +102,7 @@ function normalizeNodeRestraints(node, match, config, stats, core) {
       .filter((entry) => !!entry.type);
   }
 
+  const before = audit ? auditNode(root, node) : null;
   if (componentType === 'ATTA' && targetEntries.length > 0) {
     core.applyXmlRestraints(PLAIN_DOCUMENT, node, targetEntries, config);
     if (staged) stats.stagedSupportsMapped += 1;
@@ -102,9 +111,13 @@ function normalizeNodeRestraints(node, match, config, stats, core) {
     core.applyXmlRestraints(PLAIN_DOCUMENT, node, targetEntries, config);
     stats.normalizedRestraints += targetEntries.length;
   }
+  if (before && ((componentType === 'ATTA' && targetEntries.length > 0) || restraints.length)) {
+    recordRestraintWrite(audit, before, root, node, parentWriteDetails(match, targetEntries));
+  }
 }
 
-export function parentSupportLoop({ sourceXmlText, loopStartXmlText, stagedJsonText, config, tolerance, diagnostics }, core) {
+// E5c: `audit` (RestraintAudit.js, optional) receives today's write events; the XML is the same with or without it.
+export function parentSupportLoop({ sourceXmlText, loopStartXmlText, stagedJsonText, config, tolerance, diagnostics, audit = null }, core) {
   const { root: sourceRoot } = parsePlainXml(sourceXmlText);
   const indexes = buildParentIndexes(sourceRoot, stagedJsonText, config, diagnostics, core);
   const stats = { removedDuplicateSupports: 0, normalizedRestraints: 0, stagedSupportsMapped: 0, dtxrPsAnnotations: 0, dtxrPosAnnotations: 0, branchLineKeys: 0, lineListMatches: 0, processAnnotations: 0, ratingAnnotations: 0, weightAnnotations: 0 };
@@ -113,7 +126,7 @@ export function parentSupportLoop({ sourceXmlText, loopStartXmlText, stagedJsonT
     const match = matchNode(node, indexes.stagedSupportIndex, tolerance, config, core);
     annotateNode(node, match.componentType, indexes, root, config, stats, diagnostics);
     recordSupportMatch(node, match, diagnostics);
-    normalizeNodeRestraints(node, match, config, stats, core);
+    normalizeNodeRestraints(node, match, config, stats, core, audit, root);
   }
   return { xmlText: serializePlainXml({ root }), stats, diagnostics };
 }
