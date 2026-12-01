@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import { runSupportsStage } from '../uxml/v2/supports/SupportsStage.js';
+import { step10Document } from '../uxml/v2/topology/GasketDropStage.js';
 
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8');
 const input = () => ({ xmlText: fixture('uxml-v2/golden-30.xml'), stagedJsonText: fixture('uxml-v2-supports/bench/golden-30_staged.json'),
@@ -44,23 +45,27 @@ test('E5c: GOLDEN-30 with staged JSON: the write events name the staged item and
   }
 });
 
-test('E5c: the events equal today\'s route\'s journal (U3B_3DC), all but the node\'s place at the moment of the write', async (t) => {
-  if (!process.env.U3B_3DC) return t.skip('U3B_3DC is not set (a 3D_Converters copy)');
+/** Today's route's journal on the same input (3D_Converters copy at U3B_3DC). */
+async function todaysJournal(job) {
   const at = (p) => pathToFileURL(path.join(process.env.U3B_3DC, p)).href;
   const { installWeightBasisXmlDom } = await import(at('tabs/xml-cii-2019-standalone/workers/weight-basis-xml-dom.js'));
   installWeightBasisXmlDom(globalThis);
   const { enrichStandaloneXmlForRun } = await import(at('v045/tabs/xml-cii-2019-standalone/xml-cii-standalone-run-parity-mds-restraints.js'));
-  const job = input();
-  const today = await enrichStandaloneXmlForRun({ sourceKind: 'xml', sourceName: 'golden-30.xml', sourceText: job.xmlText,
+  const today = await enrichStandaloneXmlForRun({ sourceKind: 'xml', sourceName: 'model.xml', sourceText: job.xmlText,
     stagedJsonText: job.stagedJsonText, supportConfigJson: JSON.stringify(job.supportConfig), options: { outputMode: 'both' } });
-  // sourceNodeOrdinal is the node's place when it was written: today's loop has already removed duplicate nodes the
-  // stage's loop still holds. The audit matches nodes by branch, position, name, reference and number, not by it.
-  const place = (n) => ({ ...n, target: { ...n.target, sourceNodeOrdinal: null } });
-  const key = (e) => JSON.stringify([e.stage, place(e.after).target]);
-  const norm = (e) => JSON.stringify({ ...e, before: place(e.before), after: place(e.after) });
-  const byKey = (list) => new Map(list.map((e) => [key(e), norm(e)]));
-  const want = byKey(today.restraintAuditJournal.events);
-  assert.equal(want.size, 20);
-  assert.deepEqual(byKey(on().restraintAudit.events), want);
-  assert.deepEqual(today.restraintAuditJournal.stages.map((s) => s.name), Object.keys(on().restraintAudit.stages));
+  return today.restraintAuditJournal;
+}
+
+// Every field of every event, in order. Today's route drops gasket nodes before its loop; step 10 gives the stage the XML
+// with them already dropped (topology/GasketDropStage.js), so the stage runs on that XML here (review of PR 328).
+test('E5c: the events are today\'s route\'s journal events, in order, field for field (U3B_3DC)', async (t) => {
+  if (!process.env.U3B_3DC) return t.skip('U3B_3DC is not set (a 3D_Converters copy)');
+  const bm2 = { xmlText: fixture('uxml-v2-supports/bench/BM2.xml').replace(/^﻿/, ''), stagedJsonText: '', supportConfig: {} };
+  for (const [name, job, count] of [['GOLDEN-30+staged', input(), 20], ['BM2', bm2, 6]]) {
+    const today = await todaysJournal(job);
+    const ours = runSupportsStage({ ...job, xmlText: step10Document(job.xmlText).xmlText, diagnostics: [], restraintAudit: true });
+    assert.equal(today.events.length, count, name);
+    assert.deepEqual(ours.restraintAudit.events, today.events, name);
+    assert.deepEqual(Object.keys(ours.restraintAudit.stages), today.stages.map((s) => s.name), name);
+  }
 });

@@ -57,7 +57,8 @@ function auditRecords(stages, keptSupports, audit) {
  *          diagnostics?: object[], lengthsFromFinalNumbering?: boolean,
  *          previewRunParity?: boolean, processParity?: boolean, unmatchedSupportWarnings?: boolean, restraintAudit?: boolean}} input
  * @returns {{xmlText: string, stages: Record<string, string>, config: object, stats: object, diagnostics: object[],
- *            provenance: {rows: object[], counts: object}, engineeringProvenance: {rows: object[], counts: object}}}
+ *            provenance: {rows: object[], counts: object}, engineeringProvenance: {rows: object[], counts: object},
+ *            restraintAudit?: {stages: Record<string, string>, events: object[]}}}
  *   provenance: where each support value came from (SupportProvenance.js); engineeringProvenance: where each process, class,
  *   material, wall and weight value came from (engineering/EngineeringProvenance.js).
  *   restraintAudit (only when asked): {stages, events} for 3D_Converters' restraint audit journal: each sub-stage's XML
