@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {applyDelta, sha256Hex, undoDelta} from '../uxml/v2/UxmlV2Kernel.js';
+import {applyDelta, canonicalJson, sealDocument, sha256Hex, undoDelta} from '../uxml/v2/UxmlV2Kernel.js';
 import {readPsi116V2} from '../uxml/v2/UxmlV2Psi116Reader.js';
 import {writePsi116FromUxmlV2} from '../uxml/v2/UxmlV2Psi116Writer.js';
 import {planShortDrop} from '../uxml/v2/topology/ShortDropStage.js';
@@ -34,10 +34,24 @@ function engineView(doc) {
   }
   return {els: els.sort(), sup};
 }
+const opsOf = out => out.deltas.reduce((n, d) => n + d.ops.length, 0);
+/** Every case: written, read back and run again with the same settings changes nothing (review of PR 329). */
 const run = (branches, settings) => {
   const out = dropAndJoin(read(xmlOf(branches)), settings);
-  return {...out, view: engineView(out.uxml), xml: writePsi116FromUxmlV2(out.uxml).text};
+  const xml = writePsi116FromUxmlV2(out.uxml).text;
+  assert.equal(opsOf(dropAndJoin(read(xml), settings)), 0, 'a second run changes nothing');
+  return {...out, view: engineView(out.uxml), xml};
 };
+/** Every delta replays from the input, and its undo gives back exactly the document before it (supports too). */
+function assertUndoes(out, input) {
+  let doc = input;
+  for (const delta of out.deltas) {
+    const next = applyDelta(doc, delta);
+    assert.equal(canonicalJson(undoDelta(next, delta).uxml.pipelines), canonicalJson(doc.pipelines), `undo of ${delta.stage}`);
+    doc = next;
+  }
+  assert.equal(doc.revision.id, out.uxml.revision.id, 'the deltas replay to the result');
+}
 
 // EF-05's case in small: branch A ends 10 -> 20 (flange, 86 mm) -> 30 (3 mm tail, ConnectionType BRAN) and 30 is
 // the first node of branch B. Without the drop, A and B share node 30 and nothing is loose.
@@ -94,12 +108,36 @@ test('the short drop: <= shortDropMm (SRSS) from the kept node before; supports 
     '2 is 5 mm from 1; 3 is 6 mm from 1 (the kept node), not from the dropped 2');
   assert.deepEqual(out.view.els, ['1-4']);
   assert.equal(out.view.sup[1], '+Y,X', 'supports moved to the kept node, each once');
+  assertUndoes(out, read(xmlOf(b)));
   assert.deepEqual(planShortDrop(read(xmlOf(b)), {shortDropMm: 5.5}).map(d => d.number), [2], 'at 5.5 mm only 2');
   assert.deepEqual(planShortDrop(read(xmlOf(b)), {shortDropMm: null}), [], 'null = off');
   const all = [['A', [[1, 0, 0, 0], [2, 1, 0, 0], [3, 2, 0, 0]]]];
   assert.deepEqual(run(all).dropped, [], 'a branch the drop would empty is left as it is (as the engine does)');
   const unnumbered = [['A', [[1, 0, 0, 0], [-1, 2, 0, 0], [2, 100, 0, 0]]]];
   assert.deepEqual(run(unnumbered).dropped, [], 'unnumbered nodes are not CAESAR II nodes: never measured or dropped');
+  // Node 1 is also in branch C: both copies get the same merged list (the engine refuses two lists for one number).
+  const shared = [['A', [[1, 0, 0, 0, ['X']], [2, 3, 0, 0, ['+Y']], [3, 1000, 0, 0]]], ['C', [[4, 0, -1000, 0], [1, 0, 0, 0, ['X']]]]];
+  const both = run(shared);
+  const lists = both.uxml.pipelines.flatMap(p => p.components).filter(c => c.values.NodeNumber.v === 1)
+    .map(c => c.restraints.map(r => r.values.Type.v).join(','));
+  assert.deepEqual(lists, ['X,+Y', 'X,+Y']);
+  assertUndoes(both, read(xmlOf(shared)));
+});
+
+test('the short drop keeps and lists a locked node; content between nodes is refused, never lost', () => {
+  const b = [['A', [[1, 0, 0, 0, ['X']], [2, 3, 4, 0, ['+Y']], [3, 1000, 0, 0]]]];
+  const doc = read(xmlOf(b));
+  doc.pipelines[0].components[1].values.NodeNumber.lock = {by: 'transfer'};
+  const listed = [];
+  assert.deepEqual([planShortDrop(doc, {}, listed), listed.map(l => [l.node, l.into, l.reason])], [[], [[2, 1, 'locked']]]);
+  const kept = read(xmlOf(b));
+  kept.pipelines[0].components[0].restraints[0].values.Type.lock = {by: 'transfer'};
+  const out = dropAndJoin(sealDocument(kept) ?? kept);
+  assert.deepEqual([out.dropped, out.listed.map(l => [l.node, l.reason])], [[], [[2, 'locked']]],
+    'its support would change node 1, whose support is locked');
+  const gap = xmlOf(b).replace('</Node>\n<Node>', '</Node>\n<!-- kept note -->\n<Node>');
+  assert.match(gap, /kept note/);
+  assert.throws(() => dropAndJoin(read(gap)), e => e.code === 'UXML_SHORT_DROP_GAP_CONTENT');
 });
 
 test('an ambiguous end is listed, never guessed; the mutual nearest with a 1 mm lead joins', () => {
@@ -111,8 +149,53 @@ test('an ambiguous end is listed, never guessed; the mutual nearest with a 1 mm 
   assert.deepEqual(near.listed[0].candidates, [{number: 3, distanceMm: 2}, {number: 5, distanceMm: 2.5}]);
   assert.equal(near.deltas[1].ops.length, 0);
   // 3 is 1.5 mm nearer than 5, from both sides. Three separate branches: as in the engine's island join, the node
-  // outside the main (first largest) island takes the other's number.
-  assert.deepEqual(run(two(2, 3.5)).joined.map(j => [j.from, j.into, j.rule]), [[3, 2, 'mutual-nearest']]);
+  // outside the main (first largest) island takes the other's number. 5 saw 2 and 3; once 3 is 2, 5 sees only 2
+  // (3.5 mm), so the second round joins it: the result is settled.
+  assert.deepEqual(run(two(2, 3.5)).joined.map(j => [j.from, j.into, j.rule, j.round]),
+    [[3, 2, 'mutual-nearest', 1], [5, 2, 'unique', 2]]);
+});
+
+test('a join that clears an ambiguous end: the next round joins it, so a second run changes nothing', () => {
+  // 22 sees 32 at 4 mm and 12 at 4.5 mm: ambiguous. Round 1 joins 12 to 2 (3 mm); then 22 sees only 32.
+  const b = [['M', [[1, -1000, 0, 0], [2, -3, 0, 0], [3, -3, -1000, 0], [4, -3, -2000, 0], [5, -3, -3000, 0]]],
+    ['A', [[11, 0, 0, 1000], [12, 0, 0, 0]]], ['B', [[21, 1004.5, 0, 0], [22, 4.5, 0, 0]]],
+    ['T', [[31, 4.5, 1004, 0], [32, 4.5, 4, 0], [33, 4.5, 4, -1000]]]];
+  assert.deepEqual(planEndJoin(read(xmlOf(b))).listed.map(l => [l.node, l.reason]), [[22, 'ambiguous']]);
+  const out = run(b);
+  assert.deepEqual(out.joined.map(j => [j.from, j.into, j.round]), [[12, 2, 1], [22, 32, 2]]);
+  assert.equal(out.deltas.length, 3, 'short drop, end join round 1, round 2');
+  assert.deepEqual(out.listed, []);
+});
+
+test('never a zero-length or a repeated element, measured after the joins before it', () => {
+  // 40 joins 20 first; 50 would then join 20 too, and element 40-50 would become 20-20.
+  const loop = [['M', [[10, -1000, 0, 0], [20, 0, 0, 0], [30, 0, 0, -1000]]], ['S', [[40, 6.5, 0, 0], [50, 0, 6.5, 0]]]];
+  assert.deepEqual(planEndJoin(read(xmlOf(loop))).listed.map(l => [l.node, l.reason]), [[50, 'zero-length']]);
+  const out = run(loop);
+  assert.deepEqual(out.joined.map(j => [j.from, j.into]), [[40, 20]]);
+  assert.ok(out.view.els.every(e => e.split('-')[0] !== e.split('-')[1]), out.view.els.join(' '));
+  // 5 would join 3, and S's element 2-5 would become 2-3, which M already has.
+  const twice = [['M', [[1, -1000, 0, 0], [2, 0, 0, 0], [3, 0, 100, 0], [4, 0, 1100, 0]]], ['S', [[2, 0, 0, 0], [5, 3, 99, 0]]]];
+  const held = run(twice);
+  assert.deepEqual([held.joined, held.listed.map(l => [l.node, l.reason])], [[], [[5, 'duplicate-element']]]);
+  // 60 joins 10 first (5 mm), so 70's element 60-70 starts at 10 now: 70 -> 40 would make 10-40 only 5 mm long
+  // (measured from 60's old place it would be 10 mm).
+  const moved = [['M', [[1, -1000, 0, 0], [10, 0, 0, 0], [20, 0, -1000, 0]]],
+    ['N', [[20, 0, -1000, 0], [30, 1000, -1000, 0], [40, 5, 0, 0], [50, 5, 0, 1000]]], ['S', [[60, -5, 0, 0], [70, 5, 6, 0]]]];
+  const kept = run(moved);
+  assert.deepEqual([kept.joined.map(j => [j.from, j.into]), kept.listed.map(l => [l.node, l.reason])],
+    [[[60, 10]], [[70, 'short-element']]]);
+});
+
+test('an end whose target was already renamed by an earlier join is listed (already-joined)', () => {
+  // 2 and 3 (main island) each see only 12 (mid node of a smaller island). The island join renames 12 to 2 first;
+  // 3 -> 12 would then point at a number that is gone.
+  const b = [['M', [[2, 0, 0, 0], [1, -500, 0, 0], [5, -500, 500, 0], [3, 0, 10, 0]]],
+    ['I', [[11, 0, 5, 1000], [12, 0, 5, 0], [13, 1000, 5, 0]]]];
+  const plan = planEndJoin(read(xmlOf(b)));
+  assert.deepEqual(plan.joins.map(j => [j.from, j.into]), [[12, 2]]);
+  assert.deepEqual(plan.listed.map(l => [l.node, l.reason]), [[3, 'already-joined']]);
+  assert.deepEqual(run(b).joined.map(j => [j.from, j.into]), [[12, 2]]);
 });
 
 test('never the two ends of one element; never across Mode B sources; never a locked node; never a new short element', () => {
@@ -142,9 +225,19 @@ test('joined supports: every copy of the joined node carries the same merged lis
   assert.deepEqual(out.joined.map(j => [j.from, j.into]), [[2, 3]]);
   const copies = out.uxml.pipelines.flatMap(p => p.components).filter(c => c.values.NodeNumber.v === 3);
   assert.deepEqual(copies.map(c => c.restraints.map(r => r.values.Type.v).join(',')), ['+Y,X', '+Y,X', '+Y,X']);
+  assertUndoes(out, read(xmlOf(b)));
   const back = undoDelta(out.uxml, out.deltas[1]).uxml;
   assert.deepEqual(engineView(back).els, engineView(applyDelta(read(xmlOf(b)), out.deltas[0])).els, 'undo restores the end');
   assert.equal(read(out.xml).pipelines[0].components[1].restraints.length, 2, 'written and read back');
+});
+
+test('a target list that starts the merged list is kept and added to, not removed and written again', () => {
+  const b = [['B', [[3, 3, 0, 0, ['X']], [4, 1003, 0, 0]]], ['A', [[1, -1000, 0, 0], [2, 0, 0, 0, ['+Y']]]]];
+  const doc = read(xmlOf(b)), x = doc.pipelines[0].components[0].restraints[0].uid;
+  const out = run(b);
+  assert.deepEqual(out.joined.map(j => [j.from, j.into]), [[2, 3]]);
+  assert.ok(!out.deltas[1].ops.some(o => o.op === 'remove' && o.uid === x), 'X on node 3 stays');
+  assert.deepEqual(out.uxml.pipelines[0].components[0].restraints.map(r => [r.uid === x, r.values.Type.v]), [[true, 'X'], [false, '+Y']]);
 });
 
 test('two loose ends joining each other: the branch tail takes the head\'s number (PSI116 BRAN tail -> next branch)', () => {

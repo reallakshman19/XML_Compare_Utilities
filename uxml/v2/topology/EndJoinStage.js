@@ -18,8 +18,12 @@
  *   - joining: every copy of the loose end takes the target's NodeNumber and Position (the engine's Owner 18 Nov
  *     rule), and all copies of the joined node carry the same merged supports (the engine refuses one node number
  *     with two different support lists);
- *   - also listed, not joined: two Mode B sources ('cross-source', RCA-03), a locked value ('locked'), a move that
- *     would make an element <= shortDropMm ('short-element'), an end already used by an earlier join ('already-joined');
+ *   - also listed, not joined: two Mode B sources ('cross-source', RCA-03), a locked value ('locked'), an end already
+ *     used by an earlier join ('already-joined'), a move that would make an element of zero length ('zero-length'),
+ *     repeat an element that is already there ('duplicate-element') or make one <= shortDropMm ('short-element');
+ *     these are measured on the graph as the joins before it left it (review of PR 329);
+ *   - dropAndJoin repeats the end join until no join is left, so a second run changes nothing (a join can clear an
+ *     end that was ambiguous before it); each round is its own recorded delta;
  *   - which of the two takes the other's number: the node of the smaller island, as the engine's island join does (so
  *     the joins the engine makes today come out the same, EF-05 3080 -> 10060); within one island the loose end, and
  *     when two loose ends join each other the branch tail takes the branch head's number (a PSI116 tail with
@@ -28,18 +32,20 @@
  *
  *   endJoinStage: settings {endJoinMm (default 7; null/false = off), gapMm (1), shortDropMm (6), modeB}.
  *   planEndJoin(doc, settings) -> {joins, listed} (pure; the stage's plan).
- *   dropAndJoin(doc, settings, {inputHashes}) -> {uxml, deltas, dropped, joined, listed, diagnostics}: both stages.
+ *   dropAndJoin(doc, settings, {inputHashes}) -> {uxml, deltas, dropped, joined, listed, diagnostics}: both stages;
+ *   deltas = [short drop, end join round 1, round 2 ...]; listed = the short drop's locked nodes and the ends left.
  */
 import {runStage} from '../UxmlV2Kernel.js';
 import {
-  branchName, copyRestraintOp, droppedRow, numberedNodes, planShortDrop, restraintKey, SHORT_DROP_DEFAULT_MM,
-  shortDropStage, srss, toleranceMm,
+  branchName, droppedRow, hasLock, numberedNodes, planShortDrop, restraintKey, SHORT_DROP_DEFAULT_MM, shortDropStage,
+  srss, supportOps, toleranceMm,
 } from './ShortDropStage.js';
 
 export const END_JOIN_RULE = 'end-join';
 export const END_JOIN_DEFAULT_MM = 7;
 export const END_JOIN_GAP_MM = 1;
 const EPS = 1e-9;
+const MAX_ROUNDS = 100;
 
 /** Mode B source ranges ({sources: [{sourceId, minNode, maxNode}]}, as step 10's support config) -> number -> id. */
 function sourceLookup(modeB) {
@@ -47,8 +53,6 @@ function sourceLookup(modeB) {
   if (!sources.length) return null;
   return n => sources.find(s => Number(s.minNode) <= n && n <= Number(s.maxNode))?.sourceId ?? null;
 }
-
-const hasLock = e => Object.values(e?.values || {}).some(v => v?.lock);
 
 /** The document's numbered-node graph: number -> {number, position, order, copies: [{comp, pipeline, prev, next}]}. */
 function graphOf(doc) {
@@ -157,6 +161,9 @@ export function planEndJoin(doc, {endJoinMm = END_JOIN_DEFAULT_MM, gapMm = END_J
   }
   const source = sourceLookup(modeB);
   const renamed = new Set(), targets = new Set();
+  // The graph as the accepted joins leave it: a renamed number -> its target; each number's neighbours.
+  const renamedTo = new Map(), current = n => renamedTo.get(n) ?? n;
+  const adjacent = new Map([...graph.adjacent].map(([n, set]) => [n, new Set(set)]));
   // Islands as the joins merge them (union-find over the island roots, with node counts).
   const root = new Map(), count = new Map(graph.islandSize);
   const find = n => { let r = graph.island.get(n); while (root.has(r)) r = root.get(r); return r; };
@@ -183,40 +190,31 @@ export function planEndJoin(doc, {endJoinMm = END_JOIN_DEFAULT_MM, gapMm = END_J
     const a = find(j.from), b = find(j.into);
     const from = graph.nodes.get(j.from), into = graph.nodes.get(j.into);
     let reason = null;
+    // The neighbours `from` brings along, by their number now (an earlier join may have renamed one).
+    const brought = from.copies.flatMap(c => [c.prev, c.next]).filter(Boolean).map(n => current(n.number));
     if (source && (source(j.from) == null || source(j.from) !== source(j.into))) reason = 'cross-source';
     else if ([...from.copies, ...into.copies].some(c => hasLock(c.comp) || (c.comp.restraints || []).some(hasLock))) reason = 'locked';
-    else if (shortMm != null && from.copies.some(c => [c.prev, c.next].some(n => n && n.number !== j.into
-      && srss(n.position, into.position) <= shortMm))) reason = 'short-element';
     else if (renamed.has(j.into) || targets.has(j.from) || renamed.has(j.from)) reason = 'already-joined';
+    else if (brought.includes(j.into)) reason = 'zero-length';
+    else if (brought.some(n => adjacent.get(j.into)?.has(n))) reason = 'duplicate-element';
+    else if (shortMm != null && brought.some(n => srss(graph.nodes.get(n).position, into.position) <= shortMm)) reason = 'short-element';
     if (reason) { listed.push({...j.where, reason}); continue; }
     renamed.add(j.from);
     targets.add(j.into);
+    renamedTo.set(j.from, j.into);
+    if (!adjacent.has(j.into)) adjacent.set(j.into, new Set());
+    for (const m of adjacent.get(j.from) || []) {
+      adjacent.get(m).delete(j.from);
+      adjacent.get(m).add(j.into);
+      adjacent.get(j.into).add(m);
+    }
+    adjacent.delete(j.from);
     if (a !== b) { root.set(a, b); count.set(b, count.get(a) + count.get(b)); }
     joins.push({from: j.from, into: j.into, rule: j.rule, distanceMm: Number(j.d.toFixed(3)), branch: branchName(from.copies[0].pipeline),
       copies: from.copies.map(c => c.comp), targetCopies: into.copies.map(c => c.comp), target: into.copies[0].comp});
   }
   return {joins, listed};
 }
-
-/** Ops that make every non-empty support list of `comps` equal to `wanted` (supports of the joined node, merged). */
-function supportOps(comps, wanted, doc, ordinal) {
-  const ops = [], keys = wanted.map(restraintKey);
-  for (const comp of comps) {
-    const own = comp.restraints || [], ownKeys = own.map(restraintKey);
-    if (!own.length || canonicalSame(ownKeys, keys)) continue;
-    const prefix = ownKeys.every((k, i) => k === keys[i]);
-    let after = prefix ? own.at(-1).uid : null;
-    if (!prefix) for (const r of own) ops.push({op: 'remove', uid: r.uid, rule: END_JOIN_RULE});
-    for (const r of wanted.slice(prefix ? own.length : 0)) {
-      const op = copyRestraintOp(r, comp.uid, after, {revisionId: doc.revision.id, stage: 'end-join', rule: END_JOIN_RULE,
-        ordinal: ordinal.n++});
-      ops.push(op);
-      after = op.uid;
-    }
-  }
-  return ops;
-}
-const canonicalSame = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
 
 export const endJoinStage = Object.freeze({
   id: 'end-join', rulesVersion: 'end-join/1', reads: ['topology', 'names', 'supports'],
@@ -244,7 +242,7 @@ export const endJoinStage = Object.freeze({
         const key = restraintKey(r);
         if (!seen.has(key)) { seen.add(key); wanted.push(r); }
       }
-      ops.push(...supportOps(comps, wanted, doc, ordinal));
+      ops.push(...supportOps(comps, wanted, {revisionId: doc.revision.id, stage: 'end-join', rule: END_JOIN_RULE, ordinal}));
     }
     const diagnostics = joins.length ? [{type: 'loose-end-joined', stage: 'uxml-end-join', count: joins.length,
       endJoinMm: settings.endJoinMm ?? END_JOIN_DEFAULT_MM,
@@ -256,15 +254,33 @@ export const endJoinStage = Object.freeze({
 /** One join / listed end as plain rows for the Run record. */
 const joinedRow = j => ({from: j.from, into: j.into, rule: j.rule, distanceMm: j.distanceMm, branchName: j.branch});
 
-/** Short drop, then end join, each a recorded stage. Settings: {shortDropMm, endJoinMm, gapMm, modeB}. */
+/**
+ * Short drop, then end join, each a recorded stage. Settings: {shortDropMm, endJoinMm, gapMm, modeB}.
+ * The end join runs again while its last round joined something and the graph it left has more joins (each round
+ * renames at least one number away, so this ends); the rounds after the first are separate deltas.
+ */
 export function dropAndJoin(doc, {shortDropMm = SHORT_DROP_DEFAULT_MM, endJoinMm = END_JOIN_DEFAULT_MM,
   gapMm = END_JOIN_GAP_MM, modeB = null} = {}, {inputHashes = []} = {}) {
-  const dropped = planShortDrop(doc, {shortDropMm}).map(droppedRow);
+  const held = [];
+  const dropped = planShortDrop(doc, {shortDropMm}, held).map(droppedRow);
   const drop = runStage(shortDropStage, doc, {}, {shortDropMm}, {inputHashes});
   const joinSettings = {endJoinMm, gapMm, shortDropMm, modeB};
-  const plan = planEndJoin(drop.uxml, joinSettings);
-  const join = runStage(endJoinStage, drop.uxml, {}, joinSettings, {inputHashes});
-  return {uxml: join.uxml, deltas: [drop.delta, join.delta], dropped, joined: plan.joins.map(joinedRow),
-    listed: plan.listed, diagnostics: [...drop.diagnostics, ...join.diagnostics],
-    refusals: [...drop.refusals, ...join.refusals]};
+  const deltas = [drop.delta], joined = [], diagnostics = [...drop.diagnostics], refusals = [...drop.refusals];
+  let uxml = drop.uxml, plan = planEndJoin(uxml, joinSettings);
+  for (let round = 1; ; round += 1) {
+    const join = runStage(endJoinStage, uxml, {}, joinSettings, {inputHashes});
+    deltas.push(join.delta);
+    joined.push(...plan.joins.map(j => ({...joinedRow(j), round})));
+    diagnostics.push(...join.diagnostics);
+    refusals.push(...join.refusals);
+    uxml = join.uxml;
+    plan = planEndJoin(uxml, joinSettings);
+    if (!join.delta.ops.length || !plan.joins.length) break;
+    if (round >= MAX_ROUNDS) {
+      const error = new Error(`UXML_END_JOIN_NOT_SETTLED: still joining after ${MAX_ROUNDS} rounds`);
+      error.code = 'UXML_END_JOIN_NOT_SETTLED';
+      throw error;
+    }
+  }
+  return {uxml, deltas, dropped, joined, listed: [...held, ...plan.listed], diagnostics, refusals};
 }

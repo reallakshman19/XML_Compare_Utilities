@@ -9,12 +9,18 @@
  *   - an element's length is the straight-line (SRSS) distance from the last kept node to the next numbered node;
  *   - when that length is <= shortDropMm, the arriving node is removed and its supports go to the kept node before
  *     it (a support already there is not added twice);
+ *   - every other copy of the kept node number (the same node in another branch) that has supports gets the same
+ *     merged list, so one node number never carries two different lists (the engine refuses that; review of PR 329);
+ *   - a node with a locked value (a transfer lock), or one whose supports would change a locked support, is kept
+ *     and listed ('locked'), never dropped silently;
  *   - a branch that would keep fewer than 2 numbered nodes is left as it is.
  * With the drop done here, the engine's own drop finds nothing left; it stays as it is for today's route.
  * ElementLengthMm is not rewritten (the engine never reads it), as the engine's drop does not rewrite it either.
  *
  *   shortDropStage: settings {shortDropMm} (default 6; null or false = off) -> remove ops + restraint add ops.
- *   planShortDrop(doc, settings) -> [{comp, into, branch, lengthMm}] in document order (pure; the stage's plan).
+ *   planShortDrop(doc, settings, listed?) -> [{comp, into, branch, lengthMm}] in document order (pure; the stage's
+ *   plan); locked nodes kept are pushed to `listed` as {node, branch, into, lengthMm, reason: 'locked'}.
+ *   supportOps(comps, wanted, ...) -> ops that give every supported comp the same list (shared with the end join).
  */
 import {canonicalJson, stageUid} from '../UxmlV2Kernel.js';
 
@@ -54,6 +60,33 @@ export function copyRestraintOp(r, parentUid, after, {revisionId, stage, rule, o
       ...(r.frame ? {frame: r.frame} : {}), lineage: {op: 'add', from: [r.uid], stage, rule}}};
 }
 
+/** True when a value of the entity carries a lock (a transfer lock). */
+export const hasLock = e => Object.values(e?.values || {}).some(v => v?.lock);
+const lockedSupports = comp => (comp.restraints || []).some(hasLock);
+
+/**
+ * Ops that make the support list of every comp in `comps` equal to `wanted` (in that order). A comp with no supports
+ * stays without (the engine ignores an empty list) unless its uid is in `keep`. A list that is the start of `wanted`
+ * gets the rest appended; any other list is removed and `wanted` is added in order.
+ */
+export function supportOps(comps, wanted, {revisionId, stage, rule, ordinal, keep = new Set()}) {
+  const ops = [], keys = wanted.map(restraintKey);
+  for (const comp of comps) {
+    const own = comp.restraints || [], ownKeys = own.map(restraintKey);
+    if (!own.length && !keep.has(comp.uid)) continue;
+    if (ownKeys.length === keys.length && ownKeys.every((k, i) => k === keys[i])) continue;
+    const prefix = ownKeys.length <= keys.length && ownKeys.every((k, i) => k === keys[i]);
+    let after = prefix ? own.at(-1)?.uid ?? null : null;
+    if (!prefix) for (const r of own) ops.push({op: 'remove', uid: r.uid, rule});
+    for (const r of wanted.slice(prefix ? own.length : 0)) {
+      const op = copyRestraintOp(r, comp.uid, after, {revisionId, stage, rule, ordinal: ordinal.n++});
+      ops.push(op);
+      after = op.uid;
+    }
+  }
+  return ops;
+}
+
 /** A tolerance setting in mm: a finite number >= 0, or null/false (off). Anything else is refused. */
 export function toleranceMm(value, name) {
   if (value === null || value === false) return null;
@@ -65,22 +98,43 @@ export function toleranceMm(value, name) {
   return value;
 }
 
+/** Every numbered comp of the document by node number, in document order. */
+const copiesByNumber = doc => {
+  const out = new Map();
+  for (const p of doc.pipelines || []) for (const n of numberedNodes(p)) {
+    if (!out.has(n.number)) out.set(n.number, []);
+    out.get(n.number).push(n.comp);
+  }
+  return out;
+};
+
 /** The drops, in document order: each numbered node within shortDropMm of the kept node before it. */
-export function planShortDrop(doc, {shortDropMm = SHORT_DROP_DEFAULT_MM} = {}) {
+export function planShortDrop(doc, {shortDropMm = SHORT_DROP_DEFAULT_MM} = {}, listed = []) {
   const mm = toleranceMm(shortDropMm, 'shortDropMm');
   const drops = [];
   if (mm == null) return drops;
+  const copies = copiesByNumber(doc);
   for (const p of doc.pipelines || []) {
     const nodes = numberedNodes(p);
     if (nodes.length < 2) continue;
-    const kept = [nodes[0]], here = [];
+    const kept = [nodes[0]], here = [], held = [];
     for (const node of nodes.slice(1)) {
       const before = kept.at(-1), lengthMm = srss(node.position, before.position);
-      if (lengthMm <= mm) here.push({comp: node.comp, into: before.comp, branch: branchName(p), number: node.number,
-        intoNumber: before.number, lengthMm});
-      else kept.push(node);
+      if (lengthMm > mm) { kept.push(node); continue; }
+      const row = {comp: node.comp, into: before.comp, branch: branchName(p), number: node.number,
+        intoNumber: before.number, lengthMm};
+      // A lock: on the node itself, or its supports would change a kept node whose supports are locked.
+      const locked = hasLock(node.comp) || lockedSupports(node.comp)
+        || ((node.comp.restraints || []).length > 0 && copies.get(before.number).some(lockedSupports));
+      if (locked) {
+        held.push({node: node.number, branch: row.branch, into: before.number, lengthMm: Number(lengthMm.toFixed(3)),
+          reason: 'locked'});
+        kept.push(node);
+        continue;
+      }
+      here.push(row);
     }
-    if (kept.length >= 2) drops.push(...here); // the engine keeps a branch it would empty as it is
+    if (kept.length >= 2) { drops.push(...here); listed.push(...held); } // the engine keeps a branch it would empty
   }
   return drops;
 }
@@ -102,29 +156,30 @@ function refuseLostGaps(doc, drops) {
 }
 
 export const shortDropStage = Object.freeze({
-  id: 'short-drop', rulesVersion: 'short-drop/1', reads: ['topology'], writes: ['topology', 'supports'],
+  id: 'short-drop', rulesVersion: 'short-drop/1', reads: ['topology', 'names', 'supports'],
+  writes: ['topology', 'supports'],
   run: (doc, inputs, settings = {}) => {
     const drops = planShortDrop(doc, settings);
     refuseLostGaps(doc, drops);
-    const ops = [], have = new Map(), last = new Map();
-    let ordinal = 0;
+    const ops = [], ordinal = {n: 0}, gone = new Set(drops.map(d => d.comp.uid));
+    // Supports: the moved ones join the kept node's list; every supported copy of that node number gets the merged list.
+    const lists = new Map(), numbers = [];
     for (const d of drops) {
-      const into = d.into;
-      if (!have.has(into.uid)) {
-        have.set(into.uid, new Set((into.restraints || []).map(restraintKey)));
-        last.set(into.uid, into.restraints?.at(-1)?.uid ?? null);
-      }
-      for (const r of d.comp.restraints || []) {
-        const key = restraintKey(r);
-        if (have.get(into.uid).has(key)) continue;
-        const op = copyRestraintOp(r, into.uid, last.get(into.uid),
-          {revisionId: doc.revision.id, stage: 'short-drop', rule: SHORT_DROP_RULE, ordinal: ordinal++});
-        ops.push(op);
-        have.get(into.uid).add(key);
-        last.set(into.uid, op.uid);
-      }
-      ops.push({op: 'remove', uid: d.comp.uid, rule: SHORT_DROP_RULE});
+      if (!(d.comp.restraints || []).length) continue;
+      if (!lists.has(d.into.uid)) { lists.set(d.into.uid, [...(d.into.restraints || [])]); numbers.push(d.intoNumber); }
+      const list = lists.get(d.into.uid), have = new Set(list.map(restraintKey));
+      for (const r of d.comp.restraints) if (!have.has(restraintKey(r))) { have.add(restraintKey(r)); list.push(r); }
     }
+    const copies = copiesByNumber(doc);
+    for (const number of new Set(numbers)) {
+      const comps = copies.get(number).filter(c => !gone.has(c.uid)), wanted = [], seen = new Set();
+      for (const comp of comps) for (const r of lists.get(comp.uid) || comp.restraints || []) {
+        if (!seen.has(restraintKey(r))) { seen.add(restraintKey(r)); wanted.push(r); }
+      }
+      ops.push(...supportOps(comps, wanted, {revisionId: doc.revision.id, stage: 'short-drop', rule: SHORT_DROP_RULE,
+        ordinal, keep: new Set(comps.filter(c => lists.has(c.uid)).map(c => c.uid))}));
+    }
+    for (const d of drops) ops.push({op: 'remove', uid: d.comp.uid, rule: SHORT_DROP_RULE});
     const diagnostics = drops.length ? [{type: 'short-element-dropped', stage: 'uxml-short-drop', count: drops.length,
       shortDropMm: settings.shortDropMm ?? SHORT_DROP_DEFAULT_MM,
       message: 'Nodes ending an element no longer than the short-drop tolerance were removed; their supports went to the node before.'}] : [];
