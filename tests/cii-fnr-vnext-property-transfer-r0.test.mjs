@@ -68,8 +68,10 @@ test('shared RESTRANT auxiliary pointer is held, not silently assigned',()=>{
 test('incomplete MISCEL_1/RRMAT custody is rejected',()=>{
   assert.throws(()=>indexCiiV14(fixture({missingMisc:true})),/PROPERTY_MISC_RRMAT_TRUNCATED/);
 });
-test('unqualified V11 version is rejected rather than interpreted as V14',()=>{
-  assert.throws(()=>indexCiiV14(fixture({version:11})),/PROPERTY_V14_ONLY/);
+test('V11 is read with the same layout and reported as V11; V15 is refused (concept note Rev 2.0 G6)',()=>{
+  assert.equal(indexCiiV14(fixture({version:11})).version,11);
+  assert.equal(indexCiiV14(fixture()).version,14);
+  assert.throws(()=>indexCiiV14(fixture({version:15})),/UNSUPPORTED_CII_VERSION|PROPERTY_V11_V14_ONLY/);
 });
 test('inspection does not change TARGET0 and exposes no writer',()=>{
   const original=fixture(),saved=Uint8Array.from(original),r=indexCiiV14(original);

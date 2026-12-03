@@ -2,12 +2,15 @@
 import { indexCiiV14 } from './cii-index.js';
 import { inspectElementPair } from './element.js';
 import { inspectNodePair } from './node.js';
+import { mountCiifrMap } from './map-view.js';
 
 export function mountPropertyTransfer(root) {
   const panel=root.querySelector('[data-property-transfer-area]');
   // Older focused tests/embedders intentionally supply only their own tabs.
   // A missing optional Property Transfer panel must not break Nodal startup.
   if(!panel) return {getState:()=>({mounted:false,canWrite:false})};
+  // Compare & Transfer M1 map (U0): its own inputs and state; it never writes CII bytes.
+  const map=mountCiifrMap(panel);
   const $=s=>panel.querySelector(s);
   const $$=s=>[...panel.querySelectorAll(s)];
   const docs={source:null,target:null},files={source:0,target:0};
@@ -153,5 +156,5 @@ export function mountPropertyTransfer(root) {
   updateTabs();
   status('Load TARGET0 V14. SOURCE is optional for evidence comparison. No CII edits.');
   return {getState:()=>({mode:active,sourceHash:docs.source?.hash,
-    targetHash:docs.target?.hash,canWrite:false})};
+    targetHash:docs.target?.hash,canWrite:false,map:map.getState()})};
 }

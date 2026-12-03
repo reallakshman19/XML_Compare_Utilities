@@ -1,0 +1,17 @@
+{
+ "schema": "CIIFR.DemoPair.v1",
+ "about": "Public demo pair: SOURCE = EF-05 step 10 CII (public benchmark); TARGET = SOURCE with the 8 known edits of concept note Rev 2.0 section 9.",
+ "source": "fixtures/uxml-v2-transfer/EF05-on/step10.cii",
+ "sourceName": "EF-05_step10.cii",
+ "targetName": "EF-05_step10_edited.cii",
+ "edits": [
+  { "kind": "ELEMENT_FIELD", "element": 1, "row": 1, "field": 3, "value": 150, "label": "T1 on element 1" },
+  { "kind": "ELEMENT_FIELD", "element": 2, "row": 1, "field": 3, "value": 150, "label": "T1 on element 2" },
+  { "kind": "ELEMENT_FIELD", "element": 3, "row": 1, "field": 3, "value": 150, "label": "T1 on element 3" },
+  { "kind": "ELEMENT_FIELD", "element": 5, "row": 3, "field": 0, "value": 1050, "label": "P1 on element 5" },
+  { "kind": "SECTION_FIELD", "section": "RESTRANT", "row": 0, "field": 2, "value": 1000000, "label": "restraint stiffness on node 50" },
+  { "kind": "SECTION_FIELD", "section": "RIGID", "row": 0, "field": 0, "value": 250, "label": "weight of rigid 1" },
+  { "kind": "NODE_MOVE", "node": 150, "by": [5, 0, 0], "label": "node 150 moved 5 mm in X" },
+  { "kind": "NODE_MOVE", "node": 2920, "by": [40, 0, 0], "label": "node 2920 moved 40 mm in X" }
+ ]
+}
