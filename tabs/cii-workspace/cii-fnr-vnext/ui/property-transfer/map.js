@@ -85,7 +85,10 @@ export function checkMapSettings(settings = {}) {
   const out = { ...DEFAULT_MAP_SETTINGS };
   for (const key of Object.keys(DEFAULT_MAP_SETTINGS)) {
     if (settings[key] === undefined) continue;
-    const value = Number(settings[key]);
+    const raw = settings[key];
+    // A blank or non-decimal text ('', '0x10', '1e1') is refused, never read as 0 or 16.
+    if (typeof raw === 'string' && !/^\s*(?:\d+(?:\.\d*)?|\.\d+)\s*$/.test(raw)) refuse('CIIFR_MAP_SETTING_OUT_OF_RANGE', key);
+    const value = Number(raw);
     const [low, high] = MAP_SETTING_RANGES[key];
     if (!Number.isFinite(value) || value < low || value > high) refuse('CIIFR_MAP_SETTING_OUT_OF_RANGE', key);
     out[key] = value;
@@ -98,10 +101,15 @@ const placed = (graph, piece) => graph.coordinateFrames[piece]?.coordinateFrame 
 
 /** §5.2: one pose per typed anchor set; each pose lies in one SOURCE piece and one TARGET piece. */
 function buildPoses(S, T, poseInputs = []) {
-  const poses = [];
+  const poses = [], seenSource = new Set(), seenTarget = new Set();
   for (const input of poseInputs) {
     const anchors = (input?.anchors || []).map((a) => ({ source: String(a.source), target: String(a.target) }));
     if (!anchors.length) continue;
+    for (const a of anchors) {
+      // One-to-one across every pose, not only inside one (registerMethodC checks one pose).
+      if (seenSource.has(a.source) || seenTarget.has(a.target)) refuse('CIIFR_ANCHOR_REPEATED', a.source + '->' + a.target);
+      seenSource.add(a.source); seenTarget.add(a.target);
+    }
     if (anchors.length === 2) refuse('CIIFR_TWO_ANCHORS_TWIST_UNDETERMINED');
     const fit = registerMethodC(S, T, anchors);   // throws ANCHORS_CROSS_DISCONNECTED_COMPONENTS
     if (fit.status === 'DEGENERATE_NONCOLLINEAR_BASIS') refuse('CIIFR_ANCHORS_COLLINEAR');
@@ -260,7 +268,11 @@ function elementOnly(S, T, calls, ids, samePlaceMm) {
       if (!cur || row.segment.distance < cur.distance - TIE_MM) best.set(row.source, row.segment);
     }
   }
-  for (const [id, seg] of best) if (seg.distance > samePlaceMm + EDGE_MM) best.delete(id);
+  for (const [id, seg] of best) {
+    // The engine clamps the projection to the element ends: a station at (or near) an end is a TARGET node, not an element.
+    const inside = seg.stationMm > samePlaceMm + EDGE_MM && seg.lengthMm - seg.stationMm > samePlaceMm + EDGE_MM;
+    if (seg.distance > samePlaceMm + EDGE_MM || !inside) best.delete(id);
+  }
   return best;
 }
 
@@ -518,6 +530,9 @@ export function loadNodeMap(saved, source, target, overrides = {}) {
       else changed.push({ source: row.source, kind: 'pick', target: row.target, reason: 'CIIFR_CANDIDATES_CHANGED' });
     } else if (row.decidedBy === 'UNTICKED') {
       if (now?.decidedBy === 'AUTO' && now.target === row.target) unticks.push(row.source);
+      else if (now?.status === STATUS.PICK && row.candidates?.length && ids(now.candidates) === ids(row.candidates)) {
+        picks.set(row.source, row.target); unticks.push(row.source);   // a user pick, then unticked
+      }
       else changed.push({ source: row.source, kind: 'untick', target: row.target, reason: 'CIIFR_PAIR_CHANGED' });
     }
   }

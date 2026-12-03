@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
-  readCiiForMap, mapCiiPair, checkMapSettings, nodeCorrespondence, nodeMapJsonText, loadNodeMap, STATUS,
+  readCiiForMap, mapCiiPair, checkMapSettings, nodeCorrespondence, nodeMapJsonText, loadNodeMap, STATUS, ruleC,
 } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/map.js';
 import { makeSyntheticPair, formatCiiField } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/synthetic-pair.js';
 import { pairCiiRestraintRecords } from '../tabs/cii-workspace/cii-workspace-restraint-pairing.js';
@@ -311,4 +311,58 @@ test('Property Transfer version gate accepts v11 and v14 and refuses others', ()
   assert.equal(indexCiiV14(bytes(EF05)).version, 11);
   assert.equal(indexCiiV14(bytes(EF05)).counts.NUMELT, 616);
   assert.throws(() => indexCiiV14(bytes(EF05.replace('      11.0000', '      15.0000'))), /UNSUPPORTED_CII_VERSION|PROPERTY_V11_V14_ONLY/);
+});
+
+// Review round 1 (PR 331).
+test('rule (c) guards, one at a time: no tie, close next candidate, nearer claimant, fitting rival, close other rival', () => {
+  const graph = (links) => ({ adjacency: new Map(Object.entries(links).map(([id, to]) => [id, to.map((t) => ({ to: t }))])) });
+  const S = graph({ s: ['n1', 'n2'], r: ['n1', 'n2'], q: ['n3'] });
+  const T = graph({ A: ['m1', 'm2'], B: ['m1'], C: ['m9'] });
+  const ctx = { S, T, mappedOf: (n) => ({ n1: 'm1', n2: 'm2', n3: 'm3' })[n] || null };
+  const c = (target, distance) => ({ target, distance });
+  const claims = (entries) => new Map(Object.entries(entries).map(([t, list]) => [t, list.map(([source, distance]) => ({ source, distance }))]));
+  const tie = [c('A', 2), c('B', 2)];
+  assert.equal(ruleC('s', tie, claims({ A: [['s', 2]], B: [['s', 2]] }), 1, null, ctx)?.target, 'A', 'base case: A fits');
+  assert.equal(ruleC('s', [c('A', 2)], claims({ A: [['s', 2]] }), 1, null, ctx), null, 'no tie on either side');
+  assert.equal(ruleC('s', [...tie, c('C', 2.5)], claims({ A: [['s', 2]], B: [['s', 2]], C: [['s', 2.5]] }), 1, null, ctx), null,
+    'the next candidate that is not tied is closer than the clear gap');
+  assert.equal(ruleC('s', tie, claims({ A: [['q', 1], ['s', 2]], B: [['s', 2]] }), 1, null, ctx), null, 'a claimant is nearer to A');
+  assert.equal(ruleC('s', tie, claims({ A: [['s', 2], ['r', 2]], B: [['s', 2]] }), 1, null, ctx), null, 'a tied rival fits A too');
+  assert.equal(ruleC('s', tie, claims({ A: [['s', 2], ['q', 2.5]], B: [['s', 2]] }), 1, null, ctx), null,
+    'another claimant of A is closer than the clear gap');
+});
+
+test('anchors: one SOURCE or TARGET node may be an anchor only once across every pose', () => {
+  const s = cii({ elements: [[10, 20, [1000, 0, 0]], [30, 40, [1000, 0, 0]]], coords: [[10, [0, 0, 0]], [30, [5000, 0, 0]]] });
+  assert.throws(() => pair(s, s, {}, { poses: [{ anchors: [{ source: 10, target: 10 }] }, { anchors: [{ source: 30, target: 10 }] }] }),
+    /CIIFR_ANCHOR_REPEATED/);
+});
+
+test('settings: a blank or non-decimal text is refused, never read as 0 or 16', () => {
+  for (const bad of [{ clearGapMm: '' }, { clearGapMm: '  ' }, { samePlaceMm: '0x10' }, { movedMm: '1e2' }, { samePlaceMm: '-1' }])
+    assert.throws(() => checkMapSettings(bad), /CIIFR_MAP_SETTING_OUT_OF_RANGE/, JSON.stringify(bad));
+  assert.deepEqual(checkMapSettings({ samePlaceMm: ' 7.5 ', movedMm: '100', clearGapMm: '.5' }), { samePlaceMm: 7.5, movedMm: 100, clearGapMm: 0.5 });
+});
+
+test('element only needs a station inside the element: near an element end it is only in SOURCE', () => {
+  // SOURCE 30 is a dead end 3 mm beyond TARGET 10 (which SOURCE 10 takes): the projection is clamped to the end of 10->20.
+  const s = cii({ elements: [[10, 20, [1000, 0, 0]], [30, 31, [0, 0, 1000]]], coords: [[10, [0, 0, 0]], [30, [-3, 0, 0]]] });
+  const t = cii({ elements: [[10, 20, [1000, 0, 0]]], coords: [[10, [0, 0, 0]]] });
+  const map = pair(s, t);
+  assert.equal(row(map, 10).target, '10');
+  assert.equal(row(map, 30).status, STATUS.ONLY_SOURCE);
+  assert.equal(row(map, 30).onTargetElement, null);
+});
+
+test('an unticked user pick survives the map JSON; a pick can be cleared', () => {
+  const { text: t } = makeSyntheticPair(EF05, [{ kind: 'NODE_MOVE', node: 3150, by: [0, 0, -2.5] }]);
+  const S = doc(EF05), T = doc(t, 'TARGET');
+  const map = mapCiiPair(S, T, {}, { createdAt: 'T', picks: { 3150: '3150', 10070: '10070' }, unticks: ['3150'] });
+  assert.equal(row(map, 3150).decidedBy, 'UNTICKED');
+  assert.equal(nodeCorrespondence(map).has('3150'), false);
+  const loaded = loadNodeMap(nodeMapJsonText(map), S, T, { createdAt: 'T' });
+  assert.deepEqual(loaded.changed, []);
+  assert.equal(nodeMapJsonText(loaded.map), nodeMapJsonText(map));
+  const cleared = mapCiiPair(S, T, {}, { createdAt: 'T', picks: { 10070: '10070' } });
+  assert.equal(row(cleared, 3150).status, STATUS.PICK);
 });

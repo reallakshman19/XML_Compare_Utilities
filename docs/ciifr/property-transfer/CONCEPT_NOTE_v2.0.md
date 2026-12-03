@@ -144,13 +144,14 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   node of each piece). The placeholder only satisfies the call: the status the engine gives that row (`OWNER_ANCHOR_EXPERIMENT`)
   is ignored, and the node is mapped by distance like every other node. Candidates from all calls are merged before the rules
   of §5.3 run. This is what M0 did; the engine file is not changed.
-- **Frames differ:** if, after pass 1, fewer than 50 % of SOURCE nodes were **mapped** (same place, by rule (a) or (b)), the
+- **Frames differ:** if, after pass 1, fewer than 50 % of SOURCE nodes were **mapped** (same place, by rule (a), (b) or (c)), the
   page says so and asks for anchors, as the CIIFR_GEO workbench does.
   - 1 anchor fixes the shift only; 3 non-collinear anchors give the rigid fit (`registerMethodC`, scale 1, determinant +1).
   - Each pose belongs to one connected piece: the anchors of one pose must lie in one SOURCE piece and one TARGET piece
     (`registerMethodC` refuses others with `ANCHORS_CROSS_DISCONNECTED_COMPONENTS`). Each piece that needs moving gets its own
     anchors and pose.
-  - A typed anchor row has status **anchor**.
+  - A typed anchor row has status **anchor**. A SOURCE or TARGET node may be an anchor only once across all poses
+    (`CIIFR_ANCHOR_REPEATED`). A pose whose anchors do not fit one rigid move (residual over 1 mm) is used but flagged on the page.
   - The poses and their anchor residuals are shown and saved in the map.
 - A piece without COORDS rows is "relative". Its nodes can map only through anchors of its own pose; until then they are listed.
 
@@ -180,17 +181,19 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   - With (a) + (b): 617 of 617 mapped, 0 wrong (M0, §9).
 
 ### 5.4 Pass 2: moved
-- Runs only on the SOURCE nodes with **no candidate** in pass 1, against the TARGET nodes nobody claimed in pass 1.
+- Runs only on the SOURCE nodes with **no candidate** in pass 1 (including a node whose pass-1 candidates were all taken by
+  other pairs during the rounds), against the TARGET nodes nobody claimed in pass 1.
   Pass-1 "your pick" rows stay in pass 1, and their candidate TARGET nodes are reserved for them (not offered in pass 2).
 - Tolerance `movedMm`: **default 100**, editable, greater than `samePlaceMm` and at most 1000, measured as SRSS distance like pass 1.
-- The same rules (a)/(b) apply, repeated as in pass 1. A pair found here has d > `samePlaceMm` and status **moved**; its residual is shown.
+- The same rules (a), (b) and (c) apply, repeated as in pass 1 (a pair of coincident nodes moved together is decided by (c)). A pair found here has d > `samePlaceMm` and status **moved**; its residual is shown.
 - Leftovers with candidates are **your pick**.
 - M0: a node moved 40 mm was found here as "moved, ΔX +40.00".
 
 ### 5.5 Nodes left over
 - **Only in SOURCE:** a SOURCE node with no candidate in either pass. If it lies within `samePlaceMm` of a TARGET element
-  (the engine's projection, from a call made with the same-place tolerance), it is shown as **element only** with the
-  element and station (Method C `MISSING_TARGET_NODE_BUT_ALIGNED_SEGMENT`; example: a support node removed in B).
+  (the engine's projection, from a call made with the same-place tolerance), at a station more than `samePlaceMm` from both
+  ends of that element (the engine clamps the projection to the ends; a station at an end is a TARGET node, not the element),
+  it is shown as **element only** with the element and station (Method C `MISSING_TARGET_NODE_BUT_ALIGNED_SEGMENT`; example: a support node removed in B).
 - **Only in TARGET:** a TARGET node that no SOURCE node maps to.
 - The wrapper turns the engine's own statuses (e.g. `COORDINATE_NEAR_CANDIDATE`) into the statuses of §5.7; the "Selected
   pair" text (`readableSelection`) is shown with both.
@@ -614,6 +617,11 @@ Each step follows the usual cycle:
 ## 14. Change log
 - **2.1 (3 Dec 2026, with M1):** rule (c) for exact ties (BM2 has 6 pairs of nodes at the same place); "Selected pair" text
   written by `map.js` in `readableSelection`'s layout; demo pair built in the page from the fixture and the edit set.
+  Review round 1 of PR 331: rule (c) also in pass 2 and in the 50 % trigger; pass 2 includes nodes whose pass-1 candidates
+  were all taken; element only needs a station inside the element; an anchor node once across poses; a blank or non-decimal
+  setting is refused. Known limits (unchanged): unticks are applied after the passes, so rule (c) may rely on a neighbour pair
+  the user later unticks (re-map to see it); duplicate FROM->TO elements stored in both directions count as ambiguous; a
+  merged pair stored reversed in TARGET shows as merged without a reversed flag (M4 decides).
 - **2.0 (2 Dec 2026):**
   - Owner decisions §0.
   - Geometry map as the basis (Method C, plant frame, two passes, 7 mm configurable, rule (b)).

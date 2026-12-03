@@ -33,15 +33,17 @@ export function mountCiifrMap(panel) {
     return text;
   };
 
-  async function setDoc(side, name, bytes) {
+  async function setDoc(side, name, bytes, request) {
     const L = await lib();
     const text = latin1(bytes);
     const doc = L.readCiiForMap({ text, name, sha256: await sha256(bytes), side: side.toUpperCase() });
+    if (request !== reads[side]) return false;   // a newer file (or the demo) was chosen meanwhile
     docs[side] = doc;
     $('[data-cm-file-status="' + side + '"]').textContent = name + ' · v' + doc.version + ' · ' + doc.nodes + ' nodes · ' +
       doc.elements + ' elements · ' + doc.graph.components.length + ' piece(s) · sha ' + doc.sha256.slice(0, 12) + '…';
+    return true;
   }
-  function resetChoices() { state.map = null; state.picks.clear(); state.unticks.clear(); state.selected = null; render(); }
+  function resetChoices() { state.busy++; state.map = null; state.picks.clear(); state.unticks.clear(); state.selected = null; render(); }
   function settings() {
     const value = (k) => $('[data-cm-setting="' + k + '"]').value.trim();
     return { samePlaceMm: value('samePlaceMm'), movedMm: value('movedMm'), clearGapMm: value('clearGapMm') };
@@ -63,9 +65,13 @@ export function mountCiifrMap(panel) {
       if (run !== state.busy) return;
       state.map = map;
       const ms = Math.round(performance.now() - t0);
-      status((map.anchorRequest ? 'Fewer than half of the SOURCE nodes are at the same place: the frames differ. Add anchors ' +
+      const poseText = map.settings.poses.map((p, i) => 'Pose ' + (i + 1) + ' (SOURCE piece ' + p.sourcePiece + ' → TARGET piece ' +
+        p.targetPiece + ', ' + p.anchors.length + ' anchor(s)): largest anchor residual ' +
+        Math.max(...p.anchorResiduals.map((r) => r.distance)).toFixed(3) + ' mm' +
+        (p.status === 'ANCHOR_RESIDUAL_CONFLICT' ? ' - WARNING: the anchors do not fit one rigid move (over 1 mm); check them' : '') + '. ').join('');
+      status(poseText + (map.anchorRequest ? 'Fewer than half of the SOURCE nodes are at the same place: the frames differ. Add anchors ' +
         '(1 anchor shifts; 3 or more give the rigid fit), then Map again. ' : 'Map ready. ') +
-        (map.rejected.length ? map.rejected.length + ' choice(s) not applied. ' : '') + 'Mapped in ' + ms + ' ms. Nothing was written.');
+        (map.rejected.length ? map.rejected.length + ' choice(s) not applied: ' + map.rejected.map((r) => r.source).join(', ') + '. ' : '') + 'Mapped in ' + ms + ' ms. Nothing was written.');
     } catch (error) {
       if (run === state.busy) { state.map = null; status('Map refused: ' + (error.message || String(error))); }
     }
@@ -104,11 +110,14 @@ export function mountCiifrMap(panel) {
       } else if (row.status === 'your pick') tick.textContent = '○';
       cell(tr, row.source || '—');
       const target = cell(tr, row.target || (row.status === 'your pick' ? '?' : '—'));
-      if (row.status === 'your pick') {
+      if (row.status === 'your pick' || (row.decidedBy === 'USER' && row.status !== 'anchor') ||
+          (row.decidedBy === 'UNTICKED' && row.candidates.length)) {
         const select = document.createElement('select');
         select.dataset.cmPick = row.source;
         select.setAttribute('aria-label', 'Pick the TARGET node for SOURCE ' + row.source);
-        select.append(new Option('pick…', ''), ...row.candidates.map((x) => new Option(x.target + ' (' + fmt(x.distance) + ' mm)', x.target)));
+        select.append(new Option(row.target ? 'clear my pick' : 'pick…', ''),
+          ...row.candidates.map((x) => new Option(x.target + ' (' + fmt(x.distance) + ' mm)', x.target)));
+        select.value = row.target || '';
         target.replaceChildren(select);
       }
       cell(tr, row.status + (row.decidedBy === 'USER' && row.status !== 'anchor' ? ' (picked)' : ''));
@@ -152,7 +161,7 @@ export function mountCiifrMap(panel) {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (request !== reads[side]) return;
-        await setDoc(side, file.name, bytes);
+        if (!(await setDoc(side, file.name, bytes, request))) return;
         status(docs.source && docs.target ? 'Both files read. Choose the settings and press Map.' : 'Load the other file.');
       } catch (error) {
         if (request === reads[side]) { docs[side] = null; $('[data-cm-file-status="' + side + '"]').textContent = 'Refused: ' + (error.message || String(error)); }
@@ -171,11 +180,11 @@ export function mountCiifrMap(panel) {
         const source = new Uint8Array(await (await fetch(rootModuleUrl(demo.source))).arrayBuffer());
         const { text } = L.makeSyntheticPair(latin1(source), demo.edits);
         const target = Uint8Array.from(text, (ch) => ch.charCodeAt(0) & 0xff);
-        reads.source++; reads.target++;
+        const rs = ++reads.source, rt = ++reads.target;
         resetChoices();
-        await setDoc('source', demo.sourceName, source);
-        await setDoc('target', demo.targetName, target);
-        await runMap();
+        const a = await setDoc('source', demo.sourceName, source, rs);
+        const b = a && await setDoc('target', demo.targetName, target, rt);
+        if (a && b) await runMap();
       } catch (error) { status('Demo pair failed: ' + (error.message || String(error))); }
     } else if (button.dataset.cmDownload !== undefined && state.map) {
       download(state.map.source.name.replace(/\.[^.]*$/, '') + '__' + state.map.target.name.replace(/\.[^.]*$/, '') + '.nodemap.json',
@@ -194,8 +203,9 @@ export function mountCiifrMap(panel) {
     if (el.dataset.cmTick) {
       if (el.checked) state.unticks.delete(el.dataset.cmTick); else state.unticks.add(el.dataset.cmTick);
       await runMap();
-    } else if (el.dataset.cmPick !== undefined && el.value) {
-      state.picks.set(el.dataset.cmPick, el.value);
+    } else if (el.dataset.cmPick !== undefined) {
+      if (el.value) state.picks.set(el.dataset.cmPick, el.value);
+      else { state.picks.delete(el.dataset.cmPick); state.unticks.delete(el.dataset.cmPick); }
       await runMap();
     } else if (el.dataset.cmFilter !== undefined) render();
     else if (el.dataset.cmLoad !== undefined) {
@@ -203,7 +213,9 @@ export function mountCiifrMap(panel) {
       if (!file || !docs.source || !docs.target) { status('Load SOURCE and TARGET, then the map file.'); return; }
       try {
         const L = await lib();
+        const run = ++state.busy;
         const { map, changed, settingsChanged } = L.loadNodeMap(await file.text(), docs.source, docs.target);
+        if (run !== state.busy) return;
         state.map = map; state.picks.clear(); state.unticks.clear(); state.selected = null;
         for (const r of map.nodes) {
           if (r.decidedBy === 'USER' && r.status !== 'anchor') state.picks.set(r.source, r.target);
@@ -212,7 +224,8 @@ export function mountCiifrMap(panel) {
         state.anchors = (map.settings.poses[0]?.anchors || []).map((a) => ({ ...a }));
         showSettings(map.settings);
         status('Map file loaded with its saved settings' + (settingsChanged ? ' (changed)' : '') + '. ' +
-          (changed.length ? changed.length + ' saved choice(s) no longer apply: ' + changed.map((c) => c.source).join(', ') + '.' : 'Every saved choice applied.'));
+          (changed.length || map.rejected.length ? (changed.length + map.rejected.length) + ' saved choice(s) not applied: ' +
+            [...changed, ...map.rejected].map((c) => c.source).join(', ') + '.' : 'Every saved choice applied.'));
         render();
       } catch (error) { status('Map file refused: ' + (error.message || String(error))); }
       el.value = '';
