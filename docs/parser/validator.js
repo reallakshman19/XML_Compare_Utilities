@@ -60,10 +60,13 @@ export function validateElements(elements, nodes) {
 
   for (const el of elements) {
     // Gate 5: Geometry sanity
-    if (el.od <= 0) {
+    if (el.odNotStored) {
+      // Neutral CII record with OD stored as 0 (EF-05 step 10, first element 10->30): read as stored, not a parse block.
+      warnings.push({ level: 'WARN', msg: `Element ${el.from}→${el.to}: OD stored as 0 in the CII record`, elementIndex: el.index });
+    } else if (el.od <= 0) {
       errors.push({ level: 'ERROR', msg: `Element ${el.from}→${el.to}: OD = ${el.od} (must be > 0) — DIAMETER attribute absent and no previous element to inherit from`, elementIndex: el.index });
     }
-    if (el.wall > 0 && el.wall >= el.od / 2) {
+    if (!el.odNotStored && el.wall > 0 && el.wall >= el.od / 2) {
       errors.push({ level: 'ERROR', msg: `Element ${el.from}→${el.to}: wall thickness ${el.wall} ≥ OD/2 (${el.od / 2})`, elementIndex: el.index });
     }
     if (el.length < 0.1) {

@@ -89,9 +89,9 @@
 </div>
 <section class="card" data-property-transfer-area hidden aria-label="Compare and Transfer workspace">
 <div class="pt-heading"><h2>Compare &amp; Transfer · SOURCE → TARGET</h2>
-<strong>STEP M1 · MAP ONLY · nothing is written</strong></div>
+<strong>STEPS M1–M2 · MAP AND COMPARE · nothing is written</strong></div>
 <div data-cm>
-<p>Map the nodes of two CII files (v11 or v14) by place: pass 1 "same place" (straight-line distance), repeated until nothing new maps, then pass 2 "moved" for the rest. A node maps by itself only when the choice is clear; otherwise it waits for your pick. Compare and Transfer come in the next steps.</p>
+<p>Map the nodes of two CII files (v11 or v14) by place: pass 1 "same place" (straight-line distance), repeated until nothing new maps, then pass 2 "moved" for the rest. A node maps by itself only when the choice is clear; otherwise it waits for your pick. Then Compare lists what differs between the mapped nodes and elements. Transfer comes in the next step.</p>
 <div class="pt-grid">
 <div class="pt-box"><label>SOURCE CII <input type="file" accept=".cii,.CII" data-cm-file="source"></label>
 <p data-cm-file-status="source">No file loaded.</p></div>
@@ -126,7 +126,25 @@
 <tbody data-cm-rows></tbody></table></div>
 <h3>Selected pair · candidates, residuals and witnesses</h3>
 <pre class="cm-details" data-cm-details>Select a row of the map.</pre>
-<div class="cm-toolbar"><button type="button" disabled>Compare ▶ (step M2)</button><button type="button" disabled>Transfer ▶ (step M3)</button></div>
+</div>
+<div data-cr>
+<h3>Compare · what differs between the mapped nodes and elements</h3>
+<p class="hint">Families compared now: process (T1–T9, P1–P9, densities, hydro pressure, insulation, corrosion), pipe size and wall, restraints, rigid weight, SIF &amp; tees, node names, geometry. Bends, reducers, flanges, displacements, forces, hangers and the other families come in step M2b.</p>
+<div class="cm-toolbar"><button type="button" data-cr-run disabled>Compare ▶</button><button type="button" disabled>Transfer ▶ (step M3)</button></div>
+<p class="status" data-cr-status role="status" aria-live="polite">Map the two files first.</p>
+<p class="cm-counts" data-cr-counts>No report yet.</p>
+<div class="cm-toolbar">
+<label>Family <select data-cr-family><option value="">all families</option><option>Process</option><option>Pipe size and wall</option><option>Restraints</option><option>Rigids</option><option>SIF &amp; tees</option><option>Node names</option><option>Geometry</option><option>Not compared</option></select></label>
+<label>Show <select data-cr-outcome><option value="differences">differences</option><option value="held">held (restraint pairing refused)</option><option value="notCompared">not compared (no pair)</option><option value="all">all listed rows</option></select></label>
+<label>Find node <input inputmode="numeric" data-cr-find placeholder="SOURCE or TARGET"></label>
+<button type="button" data-cr-download="csv" disabled>Download CSV</button>
+<button type="button" data-cr-download="json" disabled>Download JSON</button>
+</div>
+<p class="hint" data-cr-shown></p>
+<div class="pt-scroll cm-table"><table><thead><tr><th>SOURCE</th><th>TARGET</th><th>Map</th><th>Family</th><th>Property</th><th>SOURCE value</th><th>TARGET value</th><th>Δ</th><th>Outcome</th></tr></thead>
+<tbody data-cr-rows></tbody></table></div>
+<h3>Report row details</h3>
+<pre class="cm-details" data-cr-details>Select a row of the report.</pre>
 </div>
 <details class="pt-r0"><summary>Inspect one pair by hand (read only)</summary>
 <div class="pt-heading"><h3>Property inspection · SOURCE → TARGET0</h3>

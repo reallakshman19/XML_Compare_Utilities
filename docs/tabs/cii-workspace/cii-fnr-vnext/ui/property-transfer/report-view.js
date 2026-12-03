@@ -1,0 +1,167 @@
+/* CIIFR Compare & Transfer, U1 (concept note §10.4): the compare report screen. Read only: never writes CII bytes.
+ * The report runs in a module Worker (note G7) loaded from the repo-root tabs/ folder; if the browser cannot start
+ * it, the same module runs on the page. */
+import { rootModuleUrl } from './map-view.js';
+
+const HERE = 'tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/';
+const ROW_LIMIT = 500;
+const OUTCOME_FILTERS = {
+  differences: (r) => r.family !== 'Not compared' && r.outcome !== 'held',
+  held: (r) => r.outcome === 'held',
+  notCompared: (r) => r.family === 'Not compared',
+  all: () => true,
+};
+
+export function mountCiifrReport(panel, mapApi) {
+  const area = panel?.querySelector?.('[data-cr]');
+  if (!area || !mapApi?.pair) return { getState: () => ({ mounted: false }) };
+  const $ = (s) => area.querySelector(s);
+  const state = { report: null, pair: null, selected: null, run: 0, lib: null, worker: null, job: null };
+  const status = (text) => { $('[data-cr-status]').textContent = text; };
+  const lib = async () => (state.lib ||= await import(rootModuleUrl(HERE + 'report.js')));
+
+  function stale() {
+    state.run += 1; state.report = null; state.pair = null; state.selected = null;
+    const ready = Boolean(mapApi.pair()?.map);
+    $('[data-cr-run]').disabled = !ready;
+    if (ready) ensureWorker();
+    status(ready ? 'Map ready. Press Compare to build the report.' : 'Map the two files first.');
+    render();
+  }
+
+  // One Worker, started as soon as a map is ready so its ~40 engine modules load while the user reads the map.
+  function ensureWorker() {
+    if (state.worker) return state.worker;
+    let worker;
+    try { worker = new Worker(rootModuleUrl(HERE + 'report-worker.js'), { type: 'module' }); }
+    catch (error) { return null; }
+    worker.onmessage = (event) => {
+      const m = event.data || {}, job = state.job;
+      if (!job || m.id !== job.id) return;
+      if (m.progress) { if (job.id === state.run) status('Comparing… ' + m.progress + '.'); return; }
+      state.job = null;
+      if (m.error) job.reject(Object.assign(new Error(m.error), { code: m.code })); else job.resolve(m.report);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault?.();
+      worker.terminate(); if (state.worker === worker) state.worker = null;
+      const job = state.job; state.job = null;
+      job?.reject(Object.assign(new Error('WORKER_FAILED'), { fallback: true }));
+    };
+    state.worker = worker;
+    return worker;
+  }
+  function inWorker(pair, run) {
+    if (state.job) { state.worker?.terminate(); state.worker = null; state.job.reject(new Error('CIIFR_REPORT_SUPERSEDED')); state.job = null; }
+    const worker = ensureWorker();
+    if (!worker) return Promise.reject(Object.assign(new Error('WORKER_UNAVAILABLE'), { fallback: true }));
+    return new Promise((resolve, reject) => {
+      state.job = { id: run, resolve, reject };
+      worker.postMessage({ id: run, map: pair.map,
+        source: { bytes: pair.source.bytes, name: pair.source.name }, target: { bytes: pair.target.bytes, name: pair.target.name } });
+    });
+  }
+
+  async function runReport() {
+    const pair = mapApi.pair();
+    if (!pair?.map) { status('Map the two files first.'); return; }
+    const run = ++state.run;
+    state.report = null; state.selected = null; render();
+    status('Comparing… starting.');
+    const t0 = performance.now();
+    let report, where = 'in the background';
+    try {
+      try { report = await inWorker(pair, run); }
+      catch (error) {
+        if (!error.fallback) throw error;
+        where = 'on the page (no background worker)';
+        status('Comparing… (on the page).');
+        await new Promise((r) => setTimeout(r, 0));
+        report = await (await lib()).buildCompareReport({ map: pair.map, source: pair.source, target: pair.target },
+          { progress: (stage) => { if (run === state.run) status('Comparing… ' + stage + '.'); } });
+      }
+      await lib(); // CSV/JSON writers and the details view; a failed load must not leave the screen at "Comparing…"
+    } catch (error) {
+      if (run === state.run) { status('Report refused: ' + (error.message || String(error))); render(); }
+      return;
+    }
+    if (run !== state.run) return;
+    state.report = report; state.pair = pair;
+    const ms = Math.round(performance.now() - t0);
+    status('Report ready (' + where + ', ' + ms + ' ms). ' + report.engine.comparedPropertyCount + ' properties compared. Nothing was written.');
+    render();
+  }
+
+  function cell(tr, text) { const td = document.createElement('td'); td.textContent = text ?? ''; tr.append(td); return td; }
+  function familySummary(report) {
+    return report.counts ? Object.entries(report.counts).map(([family, c]) => family === 'Not compared'
+      ? family + ' ' + (c.notMapped + c.onlyInSource + c.onlyInTarget)
+      : family + ' ' + (c.changed + c.onlyInSource + c.onlyInTarget) + (c.held ? ' (+' + c.held + ' held)' : '')).join(' · ') : '';
+  }
+  function render() {
+    const report = state.report, body = $('[data-cr-rows]');
+    body.replaceChildren();
+    for (const b of area.querySelectorAll('[data-cr-download]')) b.disabled = !report;
+    if (!report) { $('[data-cr-counts]').textContent = 'No report yet.'; $('[data-cr-shown]').textContent = '';
+      $('[data-cr-details]').textContent = 'Select a row of the report.'; return; }
+    $('[data-cr-counts]').textContent = familySummary(report);
+    const family = $('[data-cr-family]').value, outcome = OUTCOME_FILTERS[$('[data-cr-outcome]').value] || OUTCOME_FILTERS.all;
+    const find = $('[data-cr-find]').value.trim();
+    const hasNode = (key) => new RegExp('(^|\\D)' + find + '(\\D|$)').test(String(key || ''));
+    const rows = report.rows.filter((r) => (!family || r.family === family) && outcome(r) &&
+      (!/^\d+$/.test(find) || hasNode(r.sourceKey) || hasNode(r.targetKey)));
+    for (const row of rows.slice(0, ROW_LIMIT)) {
+      const tr = document.createElement('tr');
+      tr.tabIndex = 0;
+      if (state.selected === row) tr.className = 'selected';
+      for (const v of [row.sourceKey, row.targetKey, row.mapStatus, row.family, row.property, row.sourceValue, row.targetValue, row.delta, row.outcome]) cell(tr, v);
+      tr.addEventListener('click', () => select(row));
+      tr.addEventListener('keydown', (event) => { if (['Enter', ' '].includes(event.key) && event.target === tr) { event.preventDefault(); select(row); } });
+      body.append(tr);
+    }
+    $('[data-cr-shown]').textContent = 'Showing ' + Math.min(rows.length, ROW_LIMIT) + ' of ' + rows.length + ' row(s)' +
+      (rows.length > ROW_LIMIT ? '; use Family, Show or Find node to narrow.' : '.') + ' "same" values are counted, not listed.';
+    $('[data-cr-details]').textContent = details(state.selected);
+  }
+  function details(row) {
+    if (!row) return 'Select a row of the report.';
+    const L = state.lib, pair = state.pair, map = pair.map;
+    const lines = [row.family + ' · ' + row.property + ' · ' + row.outcome,
+      'SOURCE ' + (row.sourceKey || '—') + ' = ' + (row.sourceValue || '—'), 'TARGET ' + (row.targetKey || '—') + ' = ' + (row.targetValue || '—')];
+    if (row.delta) lines.push('Δ ' + row.delta);
+    if (row.sourceWitness || row.targetWitness) lines.push('Witness: ' + [row.sourceWitness, row.targetWitness].filter(Boolean).join(' · '));
+    const nodes = row.sourceNode ? [row.sourceNode] : (row.sourceKey || '').split(/->| rigid/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
+    for (const n of nodes) {
+      const mapRow = map.nodes.find((r) => r.source === n);
+      if (mapRow) lines.push('', pair.mapLib.selectedPairText(map, mapRow));
+    }
+    if (row.sourceElement || row.targetElement) {
+      const block = (side, number) => (number ? L.elementRecordLines(pair[side].text, number).slice(0, 6) : []);
+      const s = block('source', row.sourceElement), t = block('target', row.targetElement);
+      if (s.length) lines.push('', 'SOURCE element ' + row.sourceElement + ', CII rows 1-6:', ...s);
+      if (t.length) lines.push('', 'TARGET element ' + row.targetElement + ', CII rows 1-6:', ...t);
+    }
+    return lines.join('\n');
+  }
+  function select(row) { state.selected = row; render(); }
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const baseName = () => state.report.map.source.name.replace(/\.[^.]*$/, '') + '__' + state.report.map.target.name.replace(/\.[^.]*$/, '');
+
+  area.addEventListener('click', async (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.crRun !== undefined) await runReport();
+    else if (button.dataset.crDownload === 'csv' && state.report) download(baseName() + '.report.csv', state.lib.reportCsvText(state.report), 'text/csv');
+    else if (button.dataset.crDownload === 'json' && state.report) download(baseName() + '.report.json', state.lib.reportJsonText(state.report), 'application/json');
+  });
+  area.addEventListener('change', (event) => { if (event.target.matches('[data-cr-family],[data-cr-outcome]')) render(); });
+  $('[data-cr-find]').addEventListener('input', () => { if (state.report) render(); });
+  mapApi.onMapChange?.(stale);
+  stale();
+  return { getState: () => ({ mounted: true, rows: state.report?.rows.length ?? null, counts: state.report?.counts || null }),
+    report: () => state.report };
+}
