@@ -18,6 +18,9 @@ const FIXTURES = {
   BM2: 'fixtures/uxml-v2-transfer/BM2-on/step10.cii',
   'RMS-BLOW-1': 'fixtures/ciifr-property-transfer/RMS-BLOW-1.step10.cii',
   'S1 (v14)': 'Benchmark/S1.CII',
+  // Nodes with 2-3 restraint records that the engine cannot pair one to one (review round 1, B2).
+  'SOURCE 3': 'Benchmark/CIICompare/SOURCE 3.CII',
+  'TARGET 3-1': 'Benchmark/CIICompare/TARGET 3-1.CII',
 };
 const EF05 = text(FIXTURES['EF-05']);
 const DEMO = JSON.parse(readFileSync(new URL('tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/demo-pair.json', root), 'utf8'));
@@ -146,7 +149,7 @@ test('pointer numbers are never compared: the same rigid under another pointer i
   assert.notEqual(sha(target), sha(source));
   const { rep } = await report(source, target);
   assert.deepEqual(rep.rows, [], 'no row: pointer numbers differ, content does not');
-  assert.equal(rep.counts.Rigids.compared, 211);
+  assert.equal(rep.counts.Rigids.compared, 422, '211 rigid weights + 211 rigid presences');
 });
 
 // ---- Owners without a pair ----
@@ -194,6 +197,67 @@ test('restraint records that cannot be paired are held (different record count o
   assert.equal(rep.counts.Restraints.changed, 0);
 });
 
+// ---- Review round 1 of PR 332 ----
+const row = (r) => [r.family, r.property, r.sourceKey, r.outcome, r.sourceValue, r.targetValue];
+test('one edit per family gives exactly its row (OD, wall, first-element OD, SIF, restraint type, CNode)', async () => {
+  const cases = [
+    [{ kind: 'ELEMENT_FIELD', element: 3, row: 0, field: 5, value: 273.1 }, [['Pipe size and wall', 'OD', '39->40', 'changed', '219.1', '273.1']]],
+    [{ kind: 'ELEMENT_FIELD', element: 3, row: 1, field: 0, value: 12.7 }, [['Pipe size and wall', 'Wall thickness', '39->40', 'changed', '0.01', '12.7']]],
+    [{ kind: 'ELEMENT_FIELD', element: 1, row: 0, field: 5, value: 100 }, [['Pipe size and wall', 'OD', '10->30', 'changed', '0', '100']]],
+    [{ kind: 'SECTION_FIELD', section: 'SIF&TEES', row: 0, field: 1, value: 3 }, [['SIF & tees', 'SIF/Tee normalized raw payload', '39->40', 'changed'],
+      ['SIF & tees', 'SIF/Tee raw code (field 2)', '39->40', 'changed', '0', '3']]],
+    [{ kind: 'SECTION_FIELD', section: 'RESTRANT', row: 0, field: 1, value: 15 }, [['Restraints', 'Restraint code set', 'node 50', 'changed', '14', '15']]],
+    // B1: CNode is not in the engine's numeric record set; it must still be reported.
+    [{ kind: 'SECTION_FIELD', section: 'RESTRANT', row: 0, field: 5, value: 30 }, [['Restraints', 'Restraint CNode', 'node 50', 'changed', '0', '30']]],
+  ];
+  for (const [edit, expected] of cases) {
+    const { text: target } = makeSyntheticPair(EF05, [edit]);
+    const { rep } = await report(EF05, target);
+    assert.deepEqual(rep.rows.map((r, i) => row(r).slice(0, expected[i]?.length ?? 6)), expected, JSON.stringify(edit));
+  }
+});
+test('a node name edit gives one Node names row', async () => {
+  const lines = EF05.split('\n'); const at = lines.findIndex((l) => /^#\$ NODENAME/.test(l));
+  // Node 50's name is written twice (to-name of the element ending there, from-name of the next one): change both.
+  for (let k = at + 1; k <= at + 2; k += 1) lines[k] = lines[k].replace('PS-14167/DATUM', 'PS-14167/DATUX');
+  const { rep } = await report(EF05, lines.join('\n'));
+  assert.equal(rep.rows.length, 1, JSON.stringify(rep.rows.map(row)));
+  assert.equal(rep.rows[0].family, 'Node names');
+  assert.match(rep.rows[0].targetValue, /PS-14167\/DATUX/);
+});
+test('equal record counts that cannot be paired: held only when something changed, with the blocker code', async () => {
+  // SOURCE 3 node 5040 has 3 records (pointer 132); TARGET changes slot 3's type 14 -> 15.
+  const S3 = text(FIXTURES['SOURCE 3']);
+  const { text: target } = makeSyntheticPair(S3, [{ kind: 'SECTION_FIELD', section: 'RESTRANT', row: 131 * 24 + 2 * 4, field: 1, value: 15 }]);
+  const { rep } = await report(S3, target);
+  assert.deepEqual(rep.rows.map((r) => [r.property, r.sourceKey, r.outcome]),
+    [['Restraint code set', 'node 5040', 'held'], ['Restraint record pairing', 'node 5040', 'held']]);
+  assert.equal(rep.rows[1].sourceWitness, 'RESTRAINT_RECORD_PAIRING_AMBIGUOUS');
+  const self = await report(S3, S3);
+  assert.equal(self.rep.counts.Restraints.compared, rep.counts.Restraints.compared, 'the reason row is not a compared property');
+});
+function setElementToken(cii, element, row, token, value) {
+  const lines = cii.split('\n'); const start = lines.findIndex((l) => /^#\$ ELEMENTS/.test(l));
+  const r = start + 1 + (element - 1) * 15 + row;
+  lines[r] = swapIntegerToken(lines[r], token, value);
+  return lines.join('\n');
+}
+test('a rigid removed in TARGET is "only in SOURCE" (S1)', async () => {
+  const target = setElementToken(EF05, 2, 12, 1, 0);   // element 2 (30->39) loses its rigid pointer
+  const { rep } = await report(EF05, target);
+  assert.deepEqual(rep.rows.map(row), [['Rigids', 'Rigid presence', '30->39 rigid', OUTCOME.ONLY_SOURCE, 'rigid', 'no rigid']]);
+  const back = await report(target, EF05);
+  assert.deepEqual(back.rep.rows.map((r) => r.outcome), [OUTCOME.ONLY_TARGET]);
+});
+test('a family the engine could not compare is named, not shown as 0 differences (S2)', async () => {
+  const t = text(FIXTURES['S1 (v14)']);
+  const { rep } = await report(t, t);
+  assert.match(rep.counts['SIF & tees'].notCompared || '', /^BLOCKED/);
+  assert.ok(rep.limitations.some((l) => /^SIF & tees not compared for these files \(BLOCKED/.test(l)));
+  const ef = await report(EF05, EF05);
+  assert.ok(!Object.values(ef.rep.counts).some((c) => c.notCompared), 'EF-05 compares every M2 family');
+});
+
 // ---- Custody, outputs ----
 test('a map made from other files is refused', async () => {
   const { text: target } = makeSyntheticPair(EF05, DEMO.edits);
@@ -207,12 +271,15 @@ test('CSV has the note 6.4 columns, quotes commas, and the JSON is deterministic
   const { text: target } = makeSyntheticPair(EF05, DEMO.edits);
   const { rep } = await report(EF05, target);
   const csv = reportCsvText(rep).split('\r\n');
-  assert.equal(csv[0], CSV_COLUMNS.join(','));
+  assert.equal(csv[0], '﻿' + CSV_COLUMNS.join(','), 'UTF-8 byte-order mark, then the header');
   assert.equal(csv.length, rep.rows.length + 2);
   assert.ok(csv.some((l) => l.includes('"(0, 0, 500)"')), 'a value with commas is quoted');
   const again = await report(EF05, target);
   assert.equal(reportJsonText(again.rep), reportJsonText(rep));
   assert.equal(JSON.parse(reportJsonText(rep)).limitations.length, rep.limitations.length);
+  // Formula guard: text that starts like a formula is written as text; numbers stay numbers.
+  const one = reportCsvText(rep, [{ property: '=HYPERLINK("x")', sourceValue: '-5', targetValue: '+1.5e3', sourceKey: '@a', targetKey: '-X' }]).split('\r\n')[1];
+  assert.equal(one, ",\"'=HYPERLINK(\"\"x\"\")\",'@a,'-X,,,-5,+1.5e3,,,");
 });
 test('elementRecordLines gives the 15 raw rows of an element record', () => {
   const lines = elementRecordLines(EF05, 1);

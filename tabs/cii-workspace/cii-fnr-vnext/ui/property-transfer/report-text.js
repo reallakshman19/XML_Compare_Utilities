@@ -1,0 +1,38 @@
+/* CIIFR Compare & Transfer, step M2: the report's text helpers (CSV, JSON, raw CII rows). No engine imports, so the
+ * screen can load this on the page while the report itself runs in the Worker (review round 1, N3). */
+export const CSV_COLUMNS = Object.freeze(['family', 'property', 'sourceKey', 'targetKey', 'mapStatus', 'outcome',
+  'sourceValue', 'targetValue', 'delta', 'sourceWitness', 'targetWitness']);
+
+// True ISO-8859-1 text of CII bytes (one char per byte), as map-view.js reads them.
+export function latin1Text(bytes) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return text;
+}
+
+/** The raw lines of element record `number` (1-based) in the ELEMENTS section: the details panel's witness. */
+export function elementRecordLines(text, number, rowsPerElement = 15) {
+  const lines = String(text).split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\s*#\$\s+ELEMENTS\b/i.test(l));
+  if (start < 0 || !(number >= 1)) return [];
+  const rows = [];
+  for (let i = start + 1; i < lines.length && !/^\s*#\$/.test(lines[i]); i += 1) if (lines[i].trim() && !lines[i].trim().startsWith('*')) rows.push(lines[i]);
+  return rows.slice((number - 1) * rowsPerElement, number * rowsPerElement);
+}
+
+// A cell that starts like a formula (= + - @) and is not a number gets a leading ' so Excel shows it as text.
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+export function csvCell(value) {
+  let s = String(value ?? '');
+  if (/^[=+\-@]/.test(s) && !NUMBER.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+/** Note 6.4 CSV: a UTF-8 byte-order mark (Excel then reads node names right), one header line, then the listed rows
+ * (CRLF, as Excel expects). */
+export function reportCsvText(report, rows = report.rows) {
+  return '﻿' + [CSV_COLUMNS.join(','), ...rows.map((r) => CSV_COLUMNS.map((c) => csvCell(r[c])).join(','))].join('\r\n') + '\r\n';
+}
+/** Note 6.4 JSON: CIIFR.CompareReport.v1. */
+export function reportJsonText(report) {
+  return JSON.stringify(report, null, 1) + '\n';
+}

@@ -18,7 +18,9 @@ export function mountCiifrReport(panel, mapApi) {
   const $ = (s) => area.querySelector(s);
   const state = { report: null, pair: null, selected: null, run: 0, lib: null, worker: null, job: null };
   const status = (text) => { $('[data-cr-status]').textContent = text; };
-  const lib = async () => (state.lib ||= await import(rootModuleUrl(HERE + 'report.js')));
+  // The text helpers (CSV, JSON, raw CII rows) load on the page; the engine (report.js) only in the Worker or the fallback.
+  const lib = async () => (state.lib ||= await import(rootModuleUrl(HERE + 'report-text.js')));
+  const engine = async () => import(rootModuleUrl(HERE + 'report.js'));
 
   function stale() {
     state.run += 1; state.report = null; state.pair = null; state.selected = null;
@@ -77,7 +79,7 @@ export function mountCiifrReport(panel, mapApi) {
         where = 'on the page (no background worker)';
         status('Comparing… (on the page).');
         await new Promise((r) => setTimeout(r, 0));
-        report = await (await lib()).buildCompareReport({ map: pair.map, source: pair.source, target: pair.target },
+        report = await (await engine()).buildCompareReport({ map: pair.map, source: pair.source, target: pair.target },
           { progress: (stage) => { if (run === state.run) status('Comparing… ' + stage + '.'); } });
       }
       await lib(); // CSV/JSON writers and the details view; a failed load must not leave the screen at "Comparing…"
@@ -96,6 +98,7 @@ export function mountCiifrReport(panel, mapApi) {
   function familySummary(report) {
     return report.counts ? Object.entries(report.counts).map(([family, c]) => family === 'Not compared'
       ? family + ' ' + (c.notMapped + c.onlyInSource + c.onlyInTarget)
+      : c.notCompared ? family + ' not compared (' + c.notCompared.split(':')[0] + ')'
       : family + ' ' + (c.changed + c.onlyInSource + c.onlyInTarget) + (c.held ? ' (+' + c.held + ' held)' : '')).join(' · ') : '';
   }
   function render() {
@@ -104,7 +107,8 @@ export function mountCiifrReport(panel, mapApi) {
     for (const b of area.querySelectorAll('[data-cr-download]')) b.disabled = !report;
     if (!report) { $('[data-cr-counts]').textContent = 'No report yet.'; $('[data-cr-shown]').textContent = '';
       $('[data-cr-details]').textContent = 'Select a row of the report.'; return; }
-    $('[data-cr-counts]').textContent = familySummary(report);
+    const fileLimits = (report.limitations || []).filter((l) => / not compared for these files /.test(l));
+    $('[data-cr-counts]').textContent = familySummary(report) + (fileLimits.length ? ' — ' + fileLimits.join(' ') : '');
     const family = $('[data-cr-family]').value, outcome = OUTCOME_FILTERS[$('[data-cr-outcome]').value] || OUTCOME_FILTERS.all;
     const find = $('[data-cr-find]').value.trim();
     const hasNode = (key) => new RegExp('(^|\\D)' + find + '(\\D|$)').test(String(key || ''));
@@ -130,9 +134,11 @@ export function mountCiifrReport(panel, mapApi) {
       'SOURCE ' + (row.sourceKey || '—') + ' = ' + (row.sourceValue || '—'), 'TARGET ' + (row.targetKey || '—') + ' = ' + (row.targetValue || '—')];
     if (row.delta) lines.push('Δ ' + row.delta);
     if (row.sourceWitness || row.targetWitness) lines.push('Witness: ' + [row.sourceWitness, row.targetWitness].filter(Boolean).join(' · '));
-    const nodes = row.sourceNode ? [row.sourceNode] : (row.sourceKey || '').split(/->| rigid/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
-    for (const n of nodes) {
-      const mapRow = map.nodes.find((r) => r.source === n);
+    const ends = (key) => (key || '').split(/->| rigid/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
+    const nodes = row.sourceNode ? [['source', row.sourceNode]] : row.targetNode && !row.sourceKey ? [['target', row.targetNode]]
+      : row.sourceKey ? ends(row.sourceKey).map((n) => ['source', n]) : ends(row.targetKey).map((n) => ['target', n]);
+    for (const [side, n] of nodes) {
+      const mapRow = map.nodes.find((r) => String(r[side]) === String(n));
       if (mapRow) lines.push('', pair.mapLib.selectedPairText(map, mapRow));
     }
     if (row.sourceElement || row.targetElement) {

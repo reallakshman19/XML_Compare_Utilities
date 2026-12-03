@@ -15,6 +15,8 @@ import { augmentCiiEngineeringDeltasWithRestraintPairing } from '../../../cii-wo
 import { augmentCiiEngineeringDeltasWithRestraintSlots } from '../../../cii-workspace-restraint-slot-transfer.js';
 import { augmentCiiEngineeringDeltasWithWriter1CSifFields } from '../../../cii-workspace-writer1c-sif-deltas.js';
 import { NODE_MAP_SCHEMA, STATUS, ELEMENT_STATUS, nodeCorrespondence, readCiiForMap } from './map.js';
+import { latin1Text } from './report-text.js';
+export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
 export const COMPARE_REPORT_SCHEMA = 'CIIFR.CompareReport.v1';
 export const GEOMETRY_TOLERANCE_MM = 0.01;   // note 6.3, the engine's geometry tolerance
@@ -27,14 +29,14 @@ export const FAMILY = Object.freeze({
   WEIGHT_RIGID: 'Rigids', SIF_TEE: 'SIF & tees', NODE_NAME: 'Node names', GEOMETRY: 'Geometry' });
 export const FAMILY_ORDER = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'SIF & tees',
   'Node names', 'Geometry', 'Not compared']);
-export const CSV_COLUMNS = Object.freeze(['family', 'property', 'sourceKey', 'targetKey', 'mapStatus', 'outcome',
-  'sourceValue', 'targetValue', 'delta', 'sourceWitness', 'targetWitness']);
 const RESTRAINT_RECORD_SET = 'Qualified restraint numeric record set';
 const RESTRAINT_PAIRING = 'Qualified restraint record pairing';
 // The restraint data rows of note 6.2 row 3 (the engine's other RESTRAINT rows are Writer plan state, not data).
 const RESTRAINT_PROPERTIES = new Set(['Restraint presence', 'Restraint code set', 'Restraint stiffness values', 'Restraint gap values',
   'Restraint friction values', 'Restraint direction-cosine set', RESTRAINT_RECORD_SET, RESTRAINT_PAIRING]);
 const ENGINE_NODE_LOCATION = 'Node location (native basis)';
+// Engine capability families (cii-workspace-engineering-delta.js capabilityLimitations) that feed an M2 family.
+const ENGINE_LIMIT_FAMILY = Object.freeze({ restraints: 'Restraints', sifTee: 'SIF & tees' });
 const AUTHORITY = 'CIIFR_NODE_MAP';
 // The limits this report states with every download (note 6.4: "the limitations list").
 export const REPORT_LIMITS = Object.freeze([
@@ -53,21 +55,6 @@ function refuse(code, detail) {
 const stripElementId = (id) => String(id || '').replace(/^E\d+:/, '');
 const round4 = (v) => (finite(v) ? Number(v.toFixed(4)) : v);
 const xyzText = (xyz) => (Array.isArray(xyz) ? '(' + xyz.map(round4).join(', ') + ')' : '');
-// True ISO-8859-1 text of CII bytes (one char per byte), as map-view.js reads them.
-export function latin1Text(bytes) {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return text;
-}
-/** The raw lines of element record `number` (1-based) in the ELEMENTS section: the details panel's witness. */
-export function elementRecordLines(text, number, rowsPerElement = 15) {
-  const lines = String(text).split(/\r?\n/);
-  const start = lines.findIndex((l) => /^\s*#\$\s+ELEMENTS\b/i.test(l));
-  if (start < 0 || !(number >= 1)) return [];
-  const rows = [];
-  for (let i = start + 1; i < lines.length && !/^\s*#\$/.test(lines[i]); i += 1) if (lines[i].trim() && !lines[i].trim().startsWith('*')) rows.push(lines[i]);
-  return rows.slice((number - 1) * rowsPerElement, number * rowsPerElement);
-}
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v));
 
 /** Map statuses ranked for an element's two ends: the weaker end names the element. */
@@ -141,6 +128,21 @@ function presenceOutcome(row) {
   return OUTCOME.CHANGED;
 }
 
+/** One "Restraint CNode" item per paired record (note 6.1 lists CNode; the engine's numeric record set leaves it out).
+ * The SOURCE CNode is translated through the map before it is compared, so a renumbered CNode is "same". */
+function connectingNodeItems(pairing, base) {
+  return (pairing.pairs || []).map((pair) => {
+    const sourceCNode = Number(pair.source?.connectingNode), targetCNode = Number(pair.before?.connectingNode);
+    const mapped = Number(pair.proposed?.connectingNode);
+    const changed = mapped !== targetCNode;
+    return { ...base, property: 'Restraint CNode', outcome: changed ? OUTCOME.CHANGED : OUTCOME.SAME,
+      sourceValue: String(sourceCNode) + (sourceCNode !== mapped ? ' (TARGET node ' + mapped + ')' : ''),
+      targetValue: String(targetCNode), delta: '',
+      sourceWitness: 'record slot ' + pair.source?.slot, targetWitness: 'record slot ' + pair.target?.slot,
+      deltaId: base.deltaId + ':cnode:' + pair.target?.slot };
+  });
+}
+
 function nodeMapStatus(row) {
   if (!row) return '';
   return row.status + (row.decidedBy === 'USER' ? ' · your choice' : '');
@@ -195,9 +197,9 @@ export async function buildCompareReport(input, options = {}) {
 
   const counts = Object.fromEntries(FAMILY_ORDER.map((f) => [f, { compared: 0, same: 0, changed: 0,
     onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 0 }]));
-  const bump = (family, outcome) => {
+  const bump = (family, outcome, compared = family !== 'Not compared') => {
     const c = counts[family];
-    c.compared += family === 'Not compared' ? 0 : 1;
+    c.compared += compared ? 1 : 0;
     if (outcome === OUTCOME.SAME) c.same += 1;
     else if (outcome === OUTCOME.CHANGED) c.changed += 1;
     else if (outcome === OUTCOME.ONLY_SOURCE) c.onlyInSource += 1;
@@ -209,6 +211,7 @@ export async function buildCompareReport(input, options = {}) {
   const rows = [];
   const restraintItems = [];                  // decided per node after the loop (held, record-set fallback)
   const heldNodes = new Map();                // restraint key -> reason the records cannot be paired (note 6.1)
+  const blockedPairings = new Map();          // restraint key -> { reason, changed }: equal counts, pairing not qualified
   const recordSets = new Map();
   const restraintCount = (value) => (Array.isArray(value) ? value.length : null);
   for (const d of deltas.rows) {
@@ -240,8 +243,10 @@ export async function buildCompareReport(input, options = {}) {
       ...(d.evidenceStatus === 'PARTIAL' ? { partial: true } : {}) };
     if (family === 'Restraints') {
       if (d.property === RESTRAINT_PAIRING) {
-        const status = d.sourceValue?.status || d.targetValue?.status;
-        if (status && status !== 'QUALIFIED') heldNodes.set(keys.sourceKey, status);
+        const pairing = d.sourceValue || {};
+        if (pairing.status === 'QUALIFIED') restraintItems.push(...connectingNodeItems(pairing, item));
+        else if (pairing.status) blockedPairings.set(keys.sourceKey, { changed: Boolean(d.changed),
+          reason: (pairing.blockers || []).join(', ') || pairing.status });
         continue;
       }
       if (d.property === RESTRAINT_RECORD_SET) {
@@ -256,8 +261,12 @@ export async function buildCompareReport(input, options = {}) {
     bump(family, outcome);
     if (outcome !== OUTCOME.SAME) rows.push(item);
   }
-  // Restraints: a node whose records cannot be paired one to one is held (all its restraint rows), with one row naming why.
+  // Restraints: a node whose records cannot be paired one to one is held (all its changed restraint rows), with one row
+  // naming why. Records that cannot be paired but are unchanged (e.g. three identical records on a node) are not listed.
   const restraintFieldChanged = new Set(restraintItems.filter((r) => r.outcome !== OUTCOME.SAME).map((r) => r.sourceKey));
+  for (const [key, blocked] of blockedPairings) {
+    if (blocked.changed || restraintFieldChanged.has(key) || recordSets.has(key)) heldNodes.set(key, blocked.reason);
+  }
   for (const item of restraintItems) {
     const held = heldNodes.has(item.sourceKey) && item.outcome !== OUTCOME.SAME;
     const outcome = held ? OUTCOME.HELD : item.outcome;
@@ -266,17 +275,37 @@ export async function buildCompareReport(input, options = {}) {
   }
   for (const [key, reason] of heldNodes) {
     const any = restraintItems.find((r) => r.sourceKey === key) || recordSets.get(key);
-    bump('Restraints', OUTCOME.HELD);
+    bump('Restraints', OUTCOME.HELD, false);   // the reason row is not a compared property
     rows.push({ family: 'Restraints', property: 'Restraint record pairing', sourceKey: key, targetKey: any?.targetKey || '',
       sourceNode: any?.sourceNode ?? null, targetNode: any?.targetNode ?? null, mapStatus: any?.mapStatus || '',
       outcome: OUTCOME.HELD, sourceValue: recordSets.get(key)?.sourceValue || '', targetValue: recordSets.get(key)?.targetValue || '',
       delta: '', sourceWitness: reason, targetWitness: '' });
   }
-  // The whole record set, listed only when no single restraint field explains the change (e.g. CNode).
+  // The whole record set, listed only when no single restraint field explains the change.
   for (const [key, item] of recordSets) {
     if (restraintFieldChanged.has(key) || heldNodes.has(key)) continue;
     bump('Restraints', OUTCOME.CHANGED);
     rows.push({ ...item, property: 'Restraint records (CNode or record content)', outcome: OUTCOME.CHANGED });
+  }
+
+  // Rigids: presence per mapped element (the engine compares rigid data only when both sides are rigid), and rigids
+  // whose RIGID record pointer cannot be bound are held rather than shown as "same".
+  const sEdgeById = new Map(sourceGraph.edges.map((e) => [e.elementId, e])), tEdgeById = new Map(targetGraph.edges.map((e) => [e.elementId, e]));
+  const componentByParent = new Map((correspondence.componentRows || []).map((c) => [c.parentElementCorrespondenceId, c]));
+  for (const row of correspondence.elementRows) {
+    const s = sEdgeById.get(row.sourceElementId), t = tEdgeById.get(row.targetElementIds?.[0]);
+    if (!s || !t) continue;
+    const sRigid = s.componentKind === 'RIGID', tRigid = t.componentKind === 'RIGID';
+    if (!sRigid && !tRigid) continue;
+    const comp = componentByParent.get(row.correspondenceId);
+    const held = sRigid && tRigid && comp?.status === 'CONFLICT';
+    const outcome = held ? OUTCOME.HELD : sRigid && !tRigid ? OUTCOME.ONLY_SOURCE : !sRigid && tRigid ? OUTCOME.ONLY_TARGET : OUTCOME.SAME;
+    bump('Rigids', outcome);
+    if (outcome === OUTCOME.SAME) continue;
+    rows.push({ family: 'Rigids', property: held ? 'Rigid record pairing' : 'Rigid presence',
+      sourceKey: stripElementId(s.elementId) + ' rigid', targetKey: stripElementId(t.elementId) + ' rigid', ...elementNumbers(row),
+      mapStatus: elementStatus(row), outcome, sourceValue: sRigid ? 'rigid' : 'no rigid', targetValue: tRigid ? 'rigid' : 'no rigid',
+      delta: '', sourceWitness: held ? (comp.evidence?.blockers || []).join(', ') : '', targetWitness: '' });
   }
 
   // Node position in the map frame (note 6.2 row 12; the engine's native basis starts every file at 0,0,0).
@@ -324,6 +353,12 @@ export async function buildCompareReport(input, options = {}) {
   }
 
   rows.sort(compareRows);
+  // Families the engine could not compare for these two files (e.g. restraint data not qualified on one side):
+  // "0 differences" there would be a false "same", so the report names them (review round 1, S2).
+  const familyLimits = (deltas.limitations || []).filter((l) => ENGINE_LIMIT_FAMILY[l.family] && ['BLOCKED', 'LIMITED'].includes(l.comparisonState))
+    .map((l) => ({ family: ENGINE_LIMIT_FAMILY[l.family], state: l.comparisonState, sourceState: l.sourceState, targetState: l.targetState,
+      reason: l.reason || '' }));
+  for (const l of familyLimits) counts[l.family].notCompared = l.state + (l.reason ? ': ' + l.reason : '');
   return {
     schema: COMPARE_REPORT_SCHEMA,
     createdAt: options.createdAt || new Date().toISOString(),
@@ -331,7 +366,8 @@ export async function buildCompareReport(input, options = {}) {
     map: { schema: map.schema, createdAt: map.createdAt, source: map.source, target: map.target, settings: map.settings, counts: map.counts },
     engine: { schema: deltas.schema, comparedPropertyCount: deltas.summary?.comparedPropertyCount ?? null,
       correspondenceIdentity: correspondence.correspondenceIdentity },
-    counts, rows, limitations: REPORT_LIMITS,
+    counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +
+      (l.reason ? ': ' + l.reason : '') + ').'), ...REPORT_LIMITS],
   };
 }
 
@@ -344,12 +380,3 @@ function compareRows(a, b) {
     || String(a.property).localeCompare(String(b.property), undefined, { numeric: true });
 }
 
-const csvCell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-/** Note 6.4 CSV: one header line, then the listed rows (CRLF, as Excel expects). */
-export function reportCsvText(report, rows = report.rows) {
-  return [CSV_COLUMNS.join(','), ...rows.map((r) => CSV_COLUMNS.map((c) => csvCell(r[c])).join(','))].join('\r\n') + '\r\n';
-}
-/** Note 6.4 JSON: CIIFR.CompareReport.v1. */
-export function reportJsonText(report) {
-  return JSON.stringify(report, null, 1) + '\n';
-}

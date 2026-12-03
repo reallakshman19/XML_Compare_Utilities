@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.2** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.3** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement) and M1 (the map, U0) are done; M2 (the report, U1) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -289,6 +289,12 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   gives no pairing row when the record counts differ, so the report holds every changed restraint row of that node itself
   when the two record sets have different sizes (both non-empty), and adds one row naming why
   (`RESTRAINT_RECORD_CARDINALITY_CHANGE (1 → 2)`).
+  - (Revision 2.3) With equal counts the engine may still refuse to pair (e.g. three records on one node with nothing to
+    tell them apart: `RESTRAINT_RECORD_PAIRING_AMBIGUOUS`). Such a node is held only when something of it changed; two
+    identical files never give a held row. The reason row names the engine's blocker codes and is not counted as a
+    compared property.
+  - (Revision 2.3) A rigid whose RIGID record pointer cannot be bound on one side (engine `CONFLICT`) is held too
+    ("Rigid record pairing", with the blocker code), not shown as "same".
 - **How the report is computed (Revision 2.2, M2):** the map is handed to the existing engine as its correspondence
   (`report.js` `mapToCorrespondence`: one LOCKED node row per used map pair; one HIGH element row per mapped or reversed
   element, matched by record number and FROM->TO). The engine's own steps then run unchanged: node custody gates,
@@ -299,8 +305,17 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   engine's native basis (which starts each file at 0,0,0 and would show every node moved when the first node differs).
   Element length and vector come from the engine (stored deltas, without a pose rotation).
 - **Restraint rows** are the data rows of §6.2 row 3 (presence, code set, stiffness, gap, friction, direction cosines).
-  The whole record set is listed only when none of those explains the change (e.g. a CNode change). The engine's
-  writer-plan rows (slot mutation) are not data and are not listed.
+  The whole record set is listed only when none of those explains the change. The engine's writer-plan rows (slot
+  mutation) are not data and are not listed.
+  - (Revision 2.3) **Restraint CNode** gets its own row per paired record: the engine's numeric record set leaves CNode
+    out, so before this a CNode change gave no row. The SOURCE CNode is read through the map before it is compared (a
+    CNode renumbered together with its node is "same"); the row shows the SOURCE number, the TARGET number it maps to,
+    and the TARGET CNode.
+- **Rigid presence** (Revision 2.3): the engine compares rigid data only when both elements are rigids, so the report
+  compares presence itself for every mapped element: a rigid removed or added gives "only in SOURCE" / "only in TARGET".
+- **Families the engine could not compare** (Revision 2.3): when the engine marks the restraint or SIF family BLOCKED or
+  LIMITED for the two files (e.g. a custody conflict in one file), that family's count says "not compared" with the
+  engine's reason, and the reason is the first line of the limitations list, so "0 differences" is never shown for it.
 
 ### 6.4 Outputs
 - **Screen:** summary per family (changed / only in S / only in T); a row table with a family filter and a search on node; a details panel showing the "Selected pair" text for the owner node, plus both raw CII lines of the field.
@@ -312,6 +327,9 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   files, map and `createdAt`.
 - (Revision 2.2) The report runs in a module Worker started when the map is ready, so its engine modules load while the
   user reads the map; if the browser cannot start it, the same module runs on the page.
+- (Revision 2.3) The CSV starts with a UTF-8 byte-order mark (Excel then shows node names with accents right), and a cell
+  that starts like a formula (`=`, `+`, `-`, `@`) and is not a number gets a leading `'` so Excel shows it as text. The
+  screen loads only the small text module (`report-text.js`); the engine loads in the Worker.
 
 ---
 
@@ -415,7 +433,15 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
     element with OD 0 is flagged `odNotStored`, and `parser/validator.js` lists it as a warning instead of the "DIAMETER
     absent" error (which stays for the XML path). Served copies under `docs/parser/` are kept byte-equal.
   - Effect on other tabs: they now see EF-05's first element (OD 0) where before they did not; the regression set (the
-    tests that use the parser or the CII Workspace) is run on main and on M2 and compared.
+    tests that use the parser or the CII Workspace) is run on main and on M2 and compared: no test result changed.
+  - Effect on every CII file in the repo (40 tracked .cii files, parser output before and after, M2 review):
+    - the EF-05 family (EF05 source, broken-pipe, supports-edits, EF05-on shared-points, step10): +1 element (10->30);
+      every element position moves by (0, 25.4, 152) because node 10 is now the first node (origin); the legacy-fallback
+      warning is gone;
+    - `output.cii` and `docs/output.cii`: 0 -> 65 elements, all with OD 0, so the file now reads with 65 "OD stored as 0"
+      warnings where before it gave "no element blocks";
+    - every other file: the same elements and nodes.
+  - Kept as a warning, not an error: an all-OD-0 file is still read; the warning tells the user why sizes are missing.
 - **G2** Same-place ambiguity at 7 mm: closed by rule (b), §5.3.
 - **G3** Families not compared: bends, reducers, flanges, expansion joints, displacements, forces, hangers (blocked on EF-05), nozzles, equipment, allowables, uniform loads, wind, offsets.
 - **G4** Process and rigid differences produce no transfer operation unless the review input selects them. The review input is to be built from the user's picks. The writers exist (Writer 1B writes rigid weight too).
@@ -648,6 +674,11 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **2.3 (4 Dec 2026, M2 review round 1):** restraint CNode row (the engine's record set leaves CNode out); records that
+  cannot be paired are held only when something changed, with the engine's blocker code; rigid presence and rigids held on
+  pointer conflict; families the engine could not compare are named; CSV byte-order mark and formula guard; G1 effect on
+  every CII file in the repo (§9). Known limits: a Worker that dies without an error event leaves "Comparing…" until
+  Compare is pressed again; rows marked partial by the engine are not flagged on screen or in the CSV yet.
 - **2.2 (3 Dec 2026, with M2):** G1 cause and fix (§9); the report hands the map to the engine as its correspondence and
   runs the engine's compare steps unchanged (§6.3); node position in the map frame; held restraint rows when record counts
   differ; restraint data rows only; same rows counted, not listed; "Not compared" family; Worker (G7); details panel shows
