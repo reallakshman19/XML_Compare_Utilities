@@ -1,8 +1,8 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.0** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.1** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. Nothing is built yet except what section 8 lists as existing; M0 (measurement) is done.
+**Status:** core specification. M0 (measurement) is done; M1 (the map, U0) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -144,13 +144,14 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   node of each piece). The placeholder only satisfies the call: the status the engine gives that row (`OWNER_ANCHOR_EXPERIMENT`)
   is ignored, and the node is mapped by distance like every other node. Candidates from all calls are merged before the rules
   of §5.3 run. This is what M0 did; the engine file is not changed.
-- **Frames differ:** if, after pass 1, fewer than 50 % of SOURCE nodes were **mapped** (same place, by rule (a) or (b)), the
+- **Frames differ:** if, after pass 1, fewer than 50 % of SOURCE nodes were **mapped** (same place, by rule (a), (b) or (c)), the
   page says so and asks for anchors, as the CIIFR_GEO workbench does.
   - 1 anchor fixes the shift only; 3 non-collinear anchors give the rigid fit (`registerMethodC`, scale 1, determinant +1).
   - Each pose belongs to one connected piece: the anchors of one pose must lie in one SOURCE piece and one TARGET piece
     (`registerMethodC` refuses others with `ANCHORS_CROSS_DISCONNECTED_COMPONENTS`). Each piece that needs moving gets its own
     anchors and pose.
-  - A typed anchor row has status **anchor**.
+  - A typed anchor row has status **anchor**. A SOURCE or TARGET node may be an anchor only once across all poses
+    (`CIIFR_ANCHOR_REPEATED`). A pose whose anchors do not fit one rigid move (residual over 1 mm) is used but flagged on the page.
   - The poses and their anchor residuals are shown and saved in the map.
 - A piece without COORDS rows is "relative". Its nodes can map only through anchors of its own pose; until then they are listed.
 
@@ -166,6 +167,12 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
     to two nodes is a tie and is never "nearest"), and the runner-up is at least `clearGapMm` farther:
     min(s's second-nearest TARGET candidate, t's second-nearest SOURCE claimant) − d(s, t) ≥ `clearGapMm` − 1e-6 mm.
     A side with no second candidate does not limit. `clearGapMm` defaults to 1, is editable under Advanced (0 to 10).
+  - (c) **exact tie only** (Revision 2.1, from M1 on BM2): two nodes at the same place (equal distance within 1e-6 mm,
+    e.g. BM2 10 / 40, 860 / 880, joined by a short loop), so geometry alone cannot choose. Rule (c) runs only in a round where
+    (a) and (b) map nothing more. Among the tied TARGET candidates of s, the one whose TARGET element neighbours are exactly
+    the mapped SOURCE element neighbours of s wins, when it is the only such candidate, no SOURCE node is nearer to it, no
+    tied rival SOURCE node fits it too, and the next candidate that is not tied is at least `clearGapMm` farther. Otherwise
+    the row stays **your pick** (e.g. two coincident nodes with the same neighbours). Proposed, like rule (b).
 - Otherwise the row is held for now. Pass 1 then **repeats on the nodes still left**: once a rival pair is mapped, its TARGET node drops out and a held row may become unique. It repeats until a round maps nothing new.
 - A row still held after the last round is **your pick**: all candidates are kept, and nothing is mapped until the user picks.
 - Every pair mapped in pass 1 has d ≤ `samePlaceMm` and status **same place**.
@@ -174,17 +181,19 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   - With (a) + (b): 617 of 617 mapped, 0 wrong (M0, §9).
 
 ### 5.4 Pass 2: moved
-- Runs only on the SOURCE nodes with **no candidate** in pass 1, against the TARGET nodes nobody claimed in pass 1.
+- Runs only on the SOURCE nodes with **no candidate** in pass 1 (including a node whose pass-1 candidates were all taken by
+  other pairs during the rounds), against the TARGET nodes nobody claimed in pass 1.
   Pass-1 "your pick" rows stay in pass 1, and their candidate TARGET nodes are reserved for them (not offered in pass 2).
 - Tolerance `movedMm`: **default 100**, editable, greater than `samePlaceMm` and at most 1000, measured as SRSS distance like pass 1.
-- The same rules (a)/(b) apply, repeated as in pass 1. A pair found here has d > `samePlaceMm` and status **moved**; its residual is shown.
+- The same rules (a), (b) and (c) apply, repeated as in pass 1 (a pair of coincident nodes moved together is decided by (c)). A pair found here has d > `samePlaceMm` and status **moved**; its residual is shown.
 - Leftovers with candidates are **your pick**.
 - M0: a node moved 40 mm was found here as "moved, ΔX +40.00".
 
 ### 5.5 Nodes left over
 - **Only in SOURCE:** a SOURCE node with no candidate in either pass. If it lies within `samePlaceMm` of a TARGET element
-  (the engine's projection, from a call made with the same-place tolerance), it is shown as **element only** with the
-  element and station (Method C `MISSING_TARGET_NODE_BUT_ALIGNED_SEGMENT`; example: a support node removed in B).
+  (the engine's projection, from a call made with the same-place tolerance), at a station more than `samePlaceMm` from both
+  ends of that element (the engine clamps the projection to the ends; a station at an end is a TARGET node, not the element),
+  it is shown as **element only** with the element and station (Method C `MISSING_TARGET_NODE_BUT_ALIGNED_SEGMENT`; example: a support node removed in B).
 - **Only in TARGET:** a TARGET node that no SOURCE node maps to.
 - The wrapper turns the engine's own statuses (e.g. `COORDINATE_NEAR_CANDIDATE`) into the statuses of §5.7; the "Selected
   pair" text (`readableSelection`) is shown with both.
@@ -335,7 +344,7 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 | Geometry in plant mm | `cii-workspace-method-c-original-geometry.js` `buildOriginalGraph` | Map input (deltas + COORDS) | none |
 | Candidates, residuals, witnesses, statuses | `cii-workspace-method-c-candidates.js` `findMethodCCandidates` | Pass 1 and pass 2 with the identity pose, once per pair of placed pieces with a placeholder anchor (§5.2); the wrapper merges the candidates and adds the SRSS cut, rules (a)/(b) and the repeats | none to the engine; new wrapper module |
 | Rigid fit when frames differ | `cii-workspace-method-c-registration.js` `registerMethodC` (+ `-rigid-fit.js`) | Anchors (1 or 3+) | none |
-| "Selected pair" text | `prototypes/ciifr-map/view.js` `readableSelection` | Details panel for any map or report row | none (imported) |
+| "Selected pair" text | `prototypes/ciifr-map/view.js` `readableSelection` (layout) | Details panel for any map or report row | M1: `map.js` `selectedPairText` writes the same lines from a map row (`readableSelection` needs the CIIFR_GEO result object) |
 | Element pairing, deltas, compare model | `cii-workspace-core.js` `createCiiWorkspacePreview` with `anchorPairs` = the node map and `anchorPairMode: 'INDEPENDENT_SEEDS'`; `-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, `-compare-review.js` | Report rows. M0: authority `READY INDEPENDENT_MANUAL_SEEDS_READY`; 19 935 compared properties; 16 changed rows on the test pair | Fix G1, G3, G4 |
 | Transfer plan and writers | `createCiiTransferPreview` (`-transfer-plan.js`), `applyCiiWorkspaceTargetWriter1B/1C/2`:<br>• Writer 1B: fixed fields.<br>• 1C: SIF items 3/4 on v11.<br>• Restraint slot transfer: copy into an existing slot, or add into a free slot of the node's existing block.<br>• Writer 2: restraint delete with compaction, hanger delete, node-name relocation, composite.<br>• v11/v14 bridge. | Transfer: the user's picks become the review input; the matching writer writes | Fix G4 (review input from the picks; this also gives rigid weight its operation); a brand-new restraint block (node without one), new SIF and new hanger are blocked today (G8) |
 | Round-trip validation | `cii-workspace-writer-validation.js`, `-writer1c-validation.js` | §7.4 step 4 | none |
@@ -525,10 +534,14 @@ Each step follows the usual cycle:
   - writes TARGET plus an edits manifest.
   - Edit kinds: field value (any family), node moved by d mm (a pair of DX changes), component deleted / added (renumbering), restraint added / removed, frame shift (all COORDS + d).
 - The demo pair button loads EF-05 + a fixed edit set, shipped under the tab's served folder. Public data only.
+  - M1: the edit set is `property-transfer/demo-pair.json`; the SOURCE is the repo fixture `fixtures/uxml-v2-transfer/EF05-on/step10.cii`
+    (served by Pages, not copied); the page builds TARGET with the generator (`property-transfer/synthetic-pair.js`, shared by
+    the tests and the demo), byte-equal to the node run.
 
 ### 12.2 Unit tests (node --test), per step
 - **M1 Map:**
-  - self-pair of each fixture: all same place, 0 to pick;
+  - self-pair of each fixture: all same place, 0 to pick (BM2 needs rule (c) for its 6 pairs of coincident nodes);
+  - rule (c): coincident nodes with different neighbours map; with the same neighbours they stay your pick;
   - moved 5 mm -> same place with residual 5; moved 40 mm -> moved;
   - two nodes 3 mm apart -> rule (b) maps both correctly; runner-up 0.5 mm farther -> your pick;
   - SRSS: node shifted (5, 5, 5) = 8.66 mm -> moved; shifted (4, 4, 0) = 5.66 mm -> same place; shifted exactly 7.00 mm -> same place;
@@ -567,6 +580,7 @@ Each step follows the usual cycle:
 - Pass 2 run on all nodes instead of the leftovers.
 - Tolerance applied per axis instead of SRSS distance (the (5, 5, 5) test must fail).
 - Pass 1 run once instead of repeated.
+- Rule (c) off; rule (c) without the neighbour check.
 - Element map ignoring direction.
 - Pointer number compared.
 - G1 reverted.
@@ -601,6 +615,13 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **2.1 (3 Dec 2026, with M1):** rule (c) for exact ties (BM2 has 6 pairs of nodes at the same place); "Selected pair" text
+  written by `map.js` in `readableSelection`'s layout; demo pair built in the page from the fixture and the edit set.
+  Review round 1 of PR 331: rule (c) also in pass 2 and in the 50 % trigger; pass 2 includes nodes whose pass-1 candidates
+  were all taken; element only needs a station inside the element; an anchor node once across poses; a blank or non-decimal
+  setting is refused. Known limits (unchanged): unticks are applied after the passes, so rule (c) may rely on a neighbour pair
+  the user later unticks (re-map to see it); duplicate FROM->TO elements stored in both directions count as ambiguous; a
+  merged pair stored reversed in TARGET shows as merged without a reversed flag (M4 decides).
 - **2.0 (2 Dec 2026):**
   - Owner decisions §0.
   - Geometry map as the basis (Method C, plant frame, two passes, 7 mm configurable, rule (b)).

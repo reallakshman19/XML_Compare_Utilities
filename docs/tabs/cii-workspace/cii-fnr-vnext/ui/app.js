@@ -12,7 +12,7 @@ import { mountPropertyTransfer } from './property-transfer/panel.js';
 
 const workTabs = ['NORMAL', 'LINE_NODE', 'GEOMETRY'];
 const tabs = ['NORMAL', 'NODAL', 'PROPERTY_TRANSFER', 'LINE_NODE', 'GEOMETRY', 'CIIFR_GEO', 'CONFIG'];
-const names = { PROPERTY_TRANSFER: 'Property Transfer', NODAL: 'Node-Based Name Transfer', NORMAL: 'NodeName Find & Replace', LINE_NODE: 'Line Number + Node Name', GEOMETRY: 'Geometry', CIIFR_GEO: 'CIIFR_GEO', CONFIG: 'Config' };
+const names = { PROPERTY_TRANSFER: 'Compare & Transfer', NODAL: 'Node-Based Name Transfer', NORMAL: 'NodeName Find & Replace', LINE_NODE: 'Line Number + Node Name', GEOMETRY: 'Geometry', CIIFR_GEO: 'CIIFR_GEO', CONFIG: 'Config' };
 const blank = () => ({ id: `rule-${++serial}`, find: '', replace: '', mode: 'LITERAL', flags: 'g',
   field: 'NODENAME.BOTH', scope: 'DOCUMENT', from: '', to: '', branch: '', block: 'NODENAME' });
 let serial = 0, active = 'NORMAL', target = null, source = null, revision = 0, opSeq = 0;
@@ -64,7 +64,7 @@ function renderTabs() {
   message(active === 'CONFIG' ? 'Changing settings revokes every existing approval and export.' :
     active === 'NORMAL' ? 'Load TARGET0 and edit rules, then Generate proposals.' :
     active === 'NODAL' ? 'Import Node,Replace CSV (optional Find) and generate numeric-node preview.' :
-    active === 'PROPERTY_TRANSFER' ? 'Property inspection is isolated and read-only.' :
+    active === 'PROPERTY_TRANSFER' ? 'Compare & Transfer: map two CII files (read only); the one-pair inspectors stay below.' :
     `${names[active]} awaits an independently delivered engine. No write authority exists.`);
 }
 function addSelect(td, field, entries, value) {

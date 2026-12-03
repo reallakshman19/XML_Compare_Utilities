@@ -1,4 +1,4 @@
-/* CIIFR Property Transfer R0: V14 read-only physical index. Never writes CII bytes. */
+/* CIIFR Property Transfer R0: V11/V14 read-only physical index. Never writes CII bytes. */
 import { parseCii, scanLines } from '../physical.js';
 
 const KINDS = ['BEND','RIGID','EXPJT','RESTRANT','DISPLMNT','FORCMNT',
@@ -79,7 +79,7 @@ function dormantResidue(cs,owner,pointer,slot) {
 export function indexCiiV14(input) {
   if(!(input instanceof Uint8Array)) invalid('PROPERTY_BYTES_REQUIRED');
   const source=parseCii(input);
-  if(source.version!==14) invalid('PROPERTY_V14_ONLY');
+  if(source.version!==11&&source.version!==14) invalid('PROPERTY_V11_V14_ONLY');
   const lines=scanLines(input),sec=cards(lines);
   const counts=countMap(sec.get('CONTROL')||[]);
   const elm=sec.get('ELEMENTS')||[];
@@ -193,7 +193,7 @@ export function indexCiiV14(input) {
         semantics:'ELEMENT_OWNED;EFFECTIVE_RIGID_SEMANTICS_NOT_QUALIFIED'});
     }
   }
-  return {version:14,bytesLength:input.length,counts,elements,byNode,diagnostics,
+  return {version:source.version,bytesLength:input.length,counts,elements,byNode,diagnostics,
     miscRrmatRows:rrmatRows,materialIds,
     miscTotalRows:misc.length,
     qualification:{controlPrimaryCounts:'NONNEGATIVE_AND_IZUP_VALIDATED',
