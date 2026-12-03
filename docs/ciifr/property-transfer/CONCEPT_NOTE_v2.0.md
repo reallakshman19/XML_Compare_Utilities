@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.0** (draft) · 2 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.0** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. Nothing is built yet except what section 8 lists as existing; M0 (measurement) is done.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -24,8 +24,13 @@ Rules carried over unchanged:
 
 Rule changed by the Owner:
 - Revision 1.0 §1.3 / implementation plan said "never auto-approve from geometric proximity".
-- Now: a unique pair (or the mutual nearest, §5.3) within the same-place tolerance is mapped automatically.
+- Now: a unique pair within the same-place tolerance is mapped automatically (the Owner's 2 Dec words above; the 7 mm
+  replaced the 1 mm of the plan draft).
 - Every such pair stays visible, with its residual and witnesses, and the user can untick it.
+
+Proposed in this note (Oracle, 2 Dec, measured in M0), to be confirmed by the Owner when this note is merged:
+- rule (b), the mutual nearest with a clear gap, and its setting `clearGapMm` (default 1 mm), §5.3. Without it 12 of
+  EF-05's 617 nodes need a pick (§9).
 
 ---
 
@@ -72,10 +77,10 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 | New TARGET | The file Transfer writes: TARGET with the picked SOURCE values. New name, new sha. |
 | Node map | List of SOURCE node -> TARGET node pairs, each with status, residual, candidates and witnesses. |
 | Residual | TARGET position minus SOURCE position of a pair, ΔX/ΔY/ΔZ in mm, in the common frame. |
-| Witness | The CII element records touching the node on each side (e.g. `ELEMENTS#12:15rows:166-180`). |
-| Same place | Pair whose 3D distance (SRSS) is within the same-place tolerance (default 7 mm). |
-| Moved | Pair found only in pass 2 (default up to 100 mm). |
-| Element map | SOURCE element FROM->TO paired with the TARGET element whose ends are the mapped nodes. |
+| Witness | The CII element records touching the node on each side, in the engine's format `ELEMENTS#n:15rows:a-b` (record n, file lines a to b). |
+| Same place | Pair mapped in pass 1: its 3D distance (SRSS) is within the same-place tolerance (default 7 mm). |
+| Moved | Pair mapped in pass 2: farther than the same-place tolerance, within the moved tolerance (default 100 mm). |
+| Element map | SOURCE element FROM->TO paired with the TARGET element whose ends are the mapped nodes (§5.6). |
 | To-node data | Element-owned data (process, rigid, bend, SIF & tee, reducer, flange, expansion joint) keyed by the element's mapped FROM->TO; the To node names the element in the report. |
 | Pointer data | Auxiliary blocks reached through an element's pointer (RESTRANT, RIGID, BEND, SIF&TEES ...). A pointer number is a local index and is never compared or copied as a number. |
 
@@ -86,7 +91,7 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 | App | Role in this flow | Changes |
 |---|---|---|
 | **3D_Converters (3DC)**, live app, step 10 | Makes TARGET (and the original SOURCE): AVEVA XML -> CII v11 + sidecar + Enriched XML. | **None.** Step 10's CII is taken as it is. |
-| **XML_Compare_Utilities (XCU)**, VNext Standalone | Hosts the whole flow: Map, Compare, Transfer. Path: XML C -> Utilities -> CII Find & Replace -> "↔ CII Find & Replace VNext · Standalone" -> tab **Compare & Transfer** (today's "Property Transfer" tab, grown). | New UI and joining code under `tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/` plus served mirror under `docs/`; gap fixes in §9. |
+| **XML_Compare_Utilities (XCU)**, VNext Standalone | Hosts the whole flow: Map, Compare, Transfer. Path: XML C -> Utilities -> CII Find & Replace -> "↔ CII Find & Replace VNext · Standalone" -> tab **Compare & Transfer** (today's "Property Transfer" tab, grown). | New UI and joining code under `tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/` (served copy under `docs/`, §8 "Pages delivery"); gap fixes in §9. |
 | XCU CIIFR_GEO tab | Remains the geometry workbench (A/B/C bases, 3D). Its engine is imported by the new tab. | None. |
 | XCU section 5 transfer (CII -> Enriched XML by sidecar id, T1-T4) | After a Transfer, the user may take the new TARGET CII through section 5 to bring its data into revision B's Enriched XML. This works as with any CAESAR II-edited CII: node numbers are unchanged by Transfer. | None. |
 | CAESAR II (user's machine) | Opens the new TARGET. The Owner's live check. | n/a |
@@ -124,78 +129,110 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 ### 5.1 Inputs and custody
 - Both files are read as bytes, and the SHA-256 of each is recorded.
 - Allowed: CII neutral file, version 11 or 14 (`#$ VERSION` header).
-- Anything else is refused with a clear code: not CII, version 15, `#$` section out of order, or element count not equal to CONTROL NUMELT.
+- Anything else is refused with a clear code: not CII, version 15, `#$` section out of order, element count not equal to CONTROL NUMELT,
+  or units other than CII native mm (`UNSUPPORTED_OR_MISSING_CII_NATIVE_MM_UNITS`, from `buildOriginalGraph`).
+- The two files' `#$ UNITS` sections must be equal; otherwise the pair is refused (`CIIFR_UNITS_DIFFER`). So every value
+  is compared as stored in the same units, as Revision 1.0 §5.1 requires ("never compare raw numbers across different units").
 - Geometry comes from `buildOriginalGraph` (§8): the element deltas are summed per connected piece, and each piece is placed by its `#$ COORDS` rows.
 
 ### 5.2 Frame
-- **Plant frame (default):** if both files place their pieces with COORDS rows, they share the plant frame and the pose is "no move" (identity rotation, zero translation). No anchors are needed.
-  - M0: EF-05 step 10 CII has 42 COORDS rows; its 617 nodes are all in plant mm.
-- **Frames differ:** if, after pass 1, fewer than 50 % of SOURCE nodes found a partner, the page says so and asks for anchors, as the CIIFR_GEO workbench does.
+- **Plant frame (default):** if both files place their pieces with COORDS rows, they share the plant frame and the pose is "no move" (identity rotation, zero translation). The user types no anchors.
+  - M0: EF-05 step 10 CII has 42 COORDS rows; its 617 nodes are all in plant mm, in one connected piece.
+- **How the engine is called in the plant frame.** `findMethodCCandidates` needs a pose with at least one anchor and whole-number
+  `sourceComponent` / `targetComponent` (it throws `REGISTRATION_ANCHOR_REQUIRED` otherwise). The wrapper calls it once for
+  every pair of placed pieces (a SOURCE piece and a TARGET piece), with the identity pose and one placeholder anchor (the first
+  node of each piece). The placeholder only satisfies the call: the status the engine gives that row (`OWNER_ANCHOR_EXPERIMENT`)
+  is ignored, and the node is mapped by distance like every other node. Candidates from all calls are merged before the rules
+  of §5.3 run. This is what M0 did; the engine file is not changed.
+- **Frames differ:** if, after pass 1, fewer than 50 % of SOURCE nodes were **mapped** (same place, by rule (a) or (b)), the
+  page says so and asks for anchors, as the CIIFR_GEO workbench does.
   - 1 anchor fixes the shift only; 3 non-collinear anchors give the rigid fit (`registerMethodC`, scale 1, determinant +1).
-  - The pose and its anchor residuals are shown and saved in the map.
-- A piece without COORDS rows is "relative". Its nodes can map only through anchors, and they are listed.
+  - Each pose belongs to one connected piece: the anchors of one pose must lie in one SOURCE piece and one TARGET piece
+    (`registerMethodC` refuses others with `ANCHORS_CROSS_DISCONNECTED_COMPONENTS`). Each piece that needs moving gets its own
+    anchors and pose.
+  - A typed anchor row has status **anchor**.
+  - The poses and their anchor residuals are shown and saved in the map.
+- A piece without COORDS rows is "relative". Its nodes can map only through anchors of its own pose; until then they are listed.
 
 ### 5.3 Pass 1: same place
 - Tolerance `samePlaceMm`: **default 7**, editable in the UI (0.1 to 50).
-- **Distance is the straight-line 3D distance (SRSS):** d = √(ΔX² + ΔY² + ΔZ²), the "Length" that CAESAR II's Distance tool reports between two nodes. A pair is within tolerance when d ≤ `samePlaceMm`.
+- **Distance is the straight-line 3D distance (SRSS):** d = √(ΔX² + ΔY² + ΔZ²), the "Length" that CAESAR II's Distance tool reports between two nodes. A pair is within tolerance when d ≤ `samePlaceMm` + 1e-6 mm (the 1e-6 mm absorbs rounding at plant coordinates of about 1.4e6 mm, so a node shifted exactly 7.00 mm is same place).
   - It is never checked axis by axis. Example: a node moved 5 mm in X, Y and Z has d = 8.66 mm, so it is **not** same place at 7 mm.
   - How the existing engine is used: Method C's `findMethodCCandidates` filters by a per-axis box. The map wrapper calls it with the box X = Y = Z = tolerance (the box holds the whole sphere), then drops every candidate with d > tolerance and works out claims, rule (a) and rule (b) on what is left. The engine file is not changed.
 - For each SOURCE node, list every TARGET node within the tolerance, nearest first.
 - **Mapped automatically** when:
-  - (a) there is exactly one candidate and no other SOURCE node claims it; or
-  - (b) the pair is the **mutual nearest** (s's nearest is t, and t's nearest is s) and the runner-up is at least `clearGapMm` farther. `clearGapMm` defaults to 1 and is editable under Advanced.
+  - (a) SOURCE node s has exactly one candidate t, and no other SOURCE node still in play has t as a candidate; or
+  - (b) s and t are the **mutual nearest** (t is the only nearest of s, and s is the only nearest of t; an equal distance
+    to two nodes is a tie and is never "nearest"), and the runner-up is at least `clearGapMm` farther:
+    min(s's second-nearest TARGET candidate, t's second-nearest SOURCE claimant) − d(s, t) ≥ `clearGapMm` − 1e-6 mm.
+    A side with no second candidate does not limit. `clearGapMm` defaults to 1, is editable under Advanced (0 to 10).
 - Otherwise the row is held for now. Pass 1 then **repeats on the nodes still left**: once a rival pair is mapped, its TARGET node drops out and a held row may become unique. It repeats until a round maps nothing new.
 - A row still held after the last round is **your pick**: all candidates are kept, and nothing is mapped until the user picks.
-- A pair's status comes from its distance: d ≤ `samePlaceMm` is **same place**, otherwise **moved**.
+- Every pair mapped in pass 1 has d ≤ `samePlaceMm` and status **same place**.
 - Why rule (b): EF-05 has 6 pairs of nodes 3 mm apart (e.g. 3150 / 10070, 4020 / 10010).
   - With rule (a) alone, 12 of 617 nodes needed a pick on the self-pair.
   - With (a) + (b): 617 of 617 mapped, 0 wrong (M0, §9).
 
 ### 5.4 Pass 2: moved
-- Runs only on the SOURCE and TARGET nodes left over after pass 1.
-- Tolerance `movedMm`: **default 100**, editable (up to 1000), measured as SRSS distance like pass 1.
-- The same rules (a)/(b) apply. A pair found here has status **moved**, and its residual is shown.
+- Runs only on the SOURCE nodes with **no candidate** in pass 1, against the TARGET nodes nobody claimed in pass 1.
+  Pass-1 "your pick" rows stay in pass 1, and their candidate TARGET nodes are reserved for them (not offered in pass 2).
+- Tolerance `movedMm`: **default 100**, editable, greater than `samePlaceMm` and at most 1000, measured as SRSS distance like pass 1.
+- The same rules (a)/(b) apply, repeated as in pass 1. A pair found here has d > `samePlaceMm` and status **moved**; its residual is shown.
 - Leftovers with candidates are **your pick**.
 - M0: a node moved 40 mm was found here as "moved, ΔX +40.00".
 
 ### 5.5 Nodes left over
-- **Not in TARGET:** a SOURCE node with no candidate. If it lies on a TARGET element, it is shown as "element only" with the element and station (Method C `MISSING_TARGET_NODE_BUT_ALIGNED_SEGMENT`; example: a support node removed in B).
-- **New in TARGET:** a TARGET node that no SOURCE node maps to.
+- **Only in SOURCE:** a SOURCE node with no candidate in either pass. If it lies within `samePlaceMm` of a TARGET element
+  (the engine's projection, from a call made with the same-place tolerance), it is shown as **element only** with the
+  element and station (Method C `MISSING_TARGET_NODE_BUT_ALIGNED_SEGMENT`; example: a support node removed in B).
+- **Only in TARGET:** a TARGET node that no SOURCE node maps to.
+- The wrapper turns the engine's own statuses (e.g. `COORDINATE_NEAR_CANDIDATE`) into the statuses of §5.7; the "Selected
+  pair" text (`readableSelection`) is shown with both.
 
 ### 5.6 Element map (derived, never typed in)
 - A SOURCE element FROM->TO maps to the TARGET element whose FROM and TO are the mapped nodes.
+- Two elements with the same FROM->TO in one file (Revision 1.0 §4.2: an extra discriminator is needed) are paired by
+  their order among those records (the 1st with the 1st, ...). If the two files have a different number of them, they are
+  all **ambiguous** and held.
 
 | Case | Status | Transfer of element data |
 |---|---|---|
 | Both ends map; TARGET element FROM'->TO' exists | mapped | allowed |
 | Ends map but TARGET stores TO'->FROM' | reversed | listed; direction-dependent fields held; scalars allowed only with the "reversed" tick |
-| An end maps, but the TARGET path between the mapped ends has an extra node (element split in TARGET) | split | listed; held in M3, decided in M4 |
-| Two SOURCE elements map onto one TARGET element | merged | listed; held |
+| Both ends map, there is no direct TARGET element, and the TARGET path between them runs only through nodes only in TARGET (element split in TARGET) | split | listed; held in M3, decided in M4 |
+| The SOURCE path between two mapped nodes runs only through nodes only in SOURCE, and TARGET has one direct element between them (elements merged in TARGET) | merged | listed; held |
+| Same FROM->TO repeated a different number of times | ambiguous | listed; held |
 | An end not mapped | not mapped | none |
 
 ### 5.7 Map statuses
 
 | Status | Source of the status | Mapped without a click | Used by the report / transfer |
 |---|---|---|---|
-| same place | pass 1, rule (a) or (b) | yes (the user can untick) | yes |
+| same place | pass 1, rule (a) or (b) | yes (the user can untick; an unticked pair is kept as **unticked**, not used) | yes |
 | moved | pass 2, rule (a) or (b) | yes (the user can untick) | yes; flagged in the report |
 | your pick | several candidates | no; the user picks | only after the pick |
 | element only | no node; lies on a TARGET element | no | listed only |
-| not in TARGET / new in TARGET | no candidate / unclaimed | n/a | listed as "only in SOURCE / only in TARGET" |
-| anchor | user-typed pair (frames differ) | yes | yes |
+| only in SOURCE / only in TARGET | no candidate / unclaimed | n/a | listed |
+| anchor | user-typed pair (frames differ, §5.2) | yes | yes |
 
 ### 5.8 Map file (download, `CIIFR.NodeMap.v1`, JSON)
 
 ```text
 { schema, createdAt, tool + commit,
   source: { name, sha256, version, nodes, elements }, target: { ... },
-  settings: { samePlaceMm, movedMm, clearGapMm, frame: "PLANT" | "ANCHORS", anchors[], pose{rotation, translation} },
+  settings: { samePlaceMm, movedMm, clearGapMm, frame: "PLANT" | "ANCHORS",
+              poses: [ { sourcePiece, targetPiece, anchors[], rotation, translation, anchorResiduals[] } ] },
   nodes:    [ { source, target|null, status, residual:[dx,dy,dz], distance,
-                candidates:[ {target, distance} ], sourceWitness[], targetWitness[], pickedBy:"AUTO"|"USER" } ],
+                candidates:[ {target, distance} ], sourceWitness[], targetWitness[],
+                decidedBy:"AUTO"|"USER"|"UNTICKED",
+                onTargetElement:"40->49"|null, stationMm:number|null } ],      // element only rows
   elements: [ { source:"30->39", target:"40->49"|null, status } ],
-  counts:   { samePlace, moved, yourPick, elementOnly, notInTarget, newInTarget } }
+  counts:   { samePlace, moved, yourPick, elementOnly, onlyInSource, onlyInTarget, anchor, unticked,
+              elements: { mapped, reversed, split, merged, ambiguous, notMapped } } }
 ```
-- The map can be loaded back with the same two files (both shas must match) to keep the user's picks.
+- The map can be loaded back with the same two files (both shas must match) to keep the user's picks and unticks.
+- On load, the saved settings and poses are used and shown. Changing any of them re-runs the map; picks and unticks are
+  kept only for rows whose candidates did not change, and the others are listed.
 
 ---
 
@@ -205,7 +242,17 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 - **Element data** is keyed by the mapped element. The report shows it as `SOURCE FROM->TO  |  TARGET FROM'->TO'`, sorted by TARGET To node.
 - **Node data** is keyed by the mapped node.
 - **Pointer data** is reached through the owning element's pointer on each side, then compared by its content. Pointer numbers are local and are never compared (rev 1.0 §2).
-- Restraints on one node are paired slot to slot: by type and direction first, then by order (the existing restraint pairing, §8).
+- **Restraints on one node** are paired record to record by the existing pairing (`pairCiiRestraintRecords`,
+  `tabs/cii-workspace/cii-workspace-restraint-pairing.js`), unchanged:
+  - one record on each side pairs by count;
+  - several records pair by a one-to-one assignment over stable evidence only: exact GUID, then exact tag, then the
+    CNode translated through the node map, then exact direction cosines;
+  - mutable engineering values (type, stiffness, gap, friction) are never identity evidence, and slot order is never used
+    (Revision 1.0 §8.3: "slot order is local");
+  - a tied best assignment is refused, and a different number of records on the two sides is blocked
+    (`RESTRAINT_RECORD_CARDINALITY_CHANGE`). Those rows are **held** in the report and in Transfer.
+- **CNode** holds a node number. It is compared and written through the node map (SOURCE CNode -> its mapped TARGET
+  node); an unmapped CNode holds its row. Node numbers themselves are never written (§7.2).
 
 ### 6.2 Families and fields
 
@@ -226,8 +273,9 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 
 ### 6.3 Row outcome
 - `same` · `changed` (SOURCE -> TARGET values, and the numeric Δ) · `only in SOURCE` · `only in TARGET` · `not mapped` (the owner node or element has no pair).
-- Numbers compare as stored values, with a tolerance of 1e-9 relative.
-- Every row carries the map status of its owner (same place / moved / picked), so a "moved" owner stays visible.
+- Numbers compare as stored values (same units, §5.1), with the existing engine's absolute tolerance: 1e-9 for values
+  (`changedNumber`, `cii-workspace-engineering-delta.js`) and 0.01 mm for geometry. The engine is not changed.
+- Every row carries the map status of its owner (same place / moved / anchor, and "picked" when the user decided it), so a "moved" owner stays visible.
 
 ### 6.4 Outputs
 - **Screen:** summary per family (changed / only in S / only in T); a row table with a family filter and a search on node; a details panel showing the "Selected pair" text for the owner node, plus both raw CII lines of the field.
@@ -246,9 +294,11 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 ### 7.2 What is written
 - **M3, existing fields:** the TARGET field already exists and only its value changes.
   - Process fixed fields (Writer 1B).
-  - Rigid weight.
-  - Restraint slot values where the TARGET node has the matching slot (Writer 1B / restraint slot writer).
-  - SIF items allowed by Writer 1C.
+  - Rigid weight (Writer 1B accepts `WEIGHT_RIGID | Rigid weight`; the transfer plan's `rigidWeightOperations` makes the
+    operation once the review input gives it authority, G4).
+  - Restraint values of a paired record (§6.1) (Writer 1B / restraint slot writer).
+  - SIF items allowed by Writer 1C. Writer 1C needs both files at v11; with a v14 SOURCE or TARGET, SIF rows are listed,
+    not written.
   - Node names (existing name slot).
 - **M4, structure:**
   - A restraint that exists only in SOURCE:
@@ -256,7 +306,8 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
     - on a node with no block: a new block with pointer and CONTROL count, gap G8.
   - A restraint removed in SOURCE: Writer 2 delete with compaction.
   - A rigid that exists only in SOURCE: gap G8.
-- **Never written:** node numbers, coordinates and deltas, topology, OD where Writer 1B protects it (reducers), material ids, units, CONTROL options; also any row whose owner is `your pick` (unpicked), `element only`, `split` or `merged`.
+- **Never written:** node numbers, coordinates and deltas, topology, OD where Writer 1B protects it (reducers), material ids, units, CONTROL options; also any row whose owner is `your pick` (unpicked), `unticked`, `element only`, `split`, `merged`, `ambiguous` or
+  `reversed` without the tick, and restraint rows the pairing held (§6.1).
 
 ### 7.3 Custody
 - SOURCE and TARGET stay byte-equal.
@@ -278,18 +329,19 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 
 ## 8. Existing logic used, and how
 
-| Need | Existing logic (XCU main 12ca4cf3) | How it is used | Change |
+| Need | Existing logic (XCU main a1af1560) | How it is used | Change |
 |---|---|---|---|
 | Read CII bytes, sha, families | `tabs/cii-workspace/cii-workspace-intake.js` `intakeCiiWorkspaceDocument` -> `parser/caesar-parser.js` `parse` + `parser/sections/*` | Both files, once; shared by Map, Report, Transfer | Fix G1 |
 | Geometry in plant mm | `cii-workspace-method-c-original-geometry.js` `buildOriginalGraph` | Map input (deltas + COORDS) | none |
-| Candidates, residuals, witnesses, statuses | `cii-workspace-method-c-candidates.js` `findMethodCCandidates` | Pass 1 and pass 2 with the identity pose; a thin wrapper treats all nodes as one registered piece (plant frame) and adds rule (b) | none to the engine; new wrapper module |
+| Candidates, residuals, witnesses, statuses | `cii-workspace-method-c-candidates.js` `findMethodCCandidates` | Pass 1 and pass 2 with the identity pose, once per pair of placed pieces with a placeholder anchor (§5.2); the wrapper merges the candidates and adds the SRSS cut, rules (a)/(b) and the repeats | none to the engine; new wrapper module |
 | Rigid fit when frames differ | `cii-workspace-method-c-registration.js` `registerMethodC` (+ `-rigid-fit.js`) | Anchors (1 or 3+) | none |
 | "Selected pair" text | `prototypes/ciifr-map/view.js` `readableSelection` | Details panel for any map or report row | none (imported) |
 | Element pairing, deltas, compare model | `cii-workspace-core.js` `createCiiWorkspacePreview` with `anchorPairs` = the node map and `anchorPairMode: 'INDEPENDENT_SEEDS'`; `-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, `-compare-review.js` | Report rows. M0: authority `READY INDEPENDENT_MANUAL_SEEDS_READY`; 19 935 compared properties; 16 changed rows on the test pair | Fix G1, G3, G4 |
-| Transfer plan and writers | `createCiiTransferPreview` (`-transfer-plan.js`), `applyCiiWorkspaceTargetWriter1B/1C/2`:<br>• Writer 1B: fixed fields.<br>• 1C: SIF items 3/4 on v11.<br>• Restraint slot transfer: copy into an existing slot, or add into a free slot of the node's existing block.<br>• Writer 2: restraint delete with compaction, hanger delete, node-name relocation, composite.<br>• v11/v14 bridge. | Transfer: the user's picks become the review input; the matching writer writes | Fix G4; rigid-weight writer to be identified (G5); a brand-new restraint block (node without one), new SIF and new hanger are blocked today (G8) |
+| Transfer plan and writers | `createCiiTransferPreview` (`-transfer-plan.js`), `applyCiiWorkspaceTargetWriter1B/1C/2`:<br>• Writer 1B: fixed fields.<br>• 1C: SIF items 3/4 on v11.<br>• Restraint slot transfer: copy into an existing slot, or add into a free slot of the node's existing block.<br>• Writer 2: restraint delete with compaction, hanger delete, node-name relocation, composite.<br>• v11/v14 bridge. | Transfer: the user's picks become the review input; the matching writer writes | Fix G4 (review input from the picks; this also gives rigid weight its operation); a brand-new restraint block (node without one), new SIF and new hanger are blocked today (G8) |
 | Round-trip validation | `cii-workspace-writer-validation.js`, `-writer1c-validation.js` | §7.4 step 4 | none |
-| Tab host and file intake UI | `cii-fnr-vnext/ui/app.js` (tab list), `property-transfer/panel.js` | The "Property Transfer" tab becomes "Compare & Transfer" | Version gate: accept 11 and 14 (G6) |
-| Pages delivery | XCU served mirror under `docs/` (source = served, byte-equal) | Every new or changed UI file is mirrored | as today |
+| Restraint record pairing | `cii-workspace-restraint-pairing.js` `pairCiiRestraintRecords` | §6.1 | none |
+| Tab host and file intake UI | `cii-fnr-vnext/ui/app.js` (tab list), the tab buttons in `docs/cii-fnr-vnext.html`, `property-transfer/panel.js` | The "Property Transfer" tab becomes "Compare & Transfer" | Version gate: accept 11 and 14 (G6) |
+| Pages delivery | The VNext page is served from `docs/`; its UI files have served copies there. The engine copies under `docs/tabs/cii-workspace/` are **not** current (22 files differ from `tabs/cii-workspace/`, e.g. the served `cii-workspace-core.js` has no `INDEPENDENT_SEEDS`), and `prototypes/ciifr-map/view.js` has no served copy | The new tab imports the engine from the repo-root `tabs/cii-workspace/` and `prototypes/ciifr-map/`, as CIIFR_GEO's `geo-tab.js` does; only the new tab's own UI files get served copies (byte-equal). The old served engine copies are not used and not refreshed here | none to the engine; browser check that the seed path (`INDEPENDENT_SEEDS`) runs on Pages |
 
 **Not used, and why:**
 - CII Workspace Method A (spatial anchors) / Method B (network) correspondence: replaced in this flow by the Method C map. It stays available in the CII Workspace.
@@ -309,7 +361,7 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   - weight of rigid 1;
   - node 150 moved 5 mm in X;
   - node 2920 moved 40 mm in X.
-- Script: `make_pair.py` (with `m0.mjs` and `mapcheck.mjs`, kept in `topofix-agents/step7/mct/m0/`), which writes an edits manifest next to the file.
+- Scripts: scratch scripts, not committed (`make_pair.py` writes the edited TARGET and an edits manifest; two small node scripts ran the map and the compare). M1 commits `make_pair.py`'s logic as the synthetic pair generator test helper (§12.1), so M0 can be rerun from the repo.
 
 | Check | Result |
 |---|---|
@@ -328,11 +380,11 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
   - It must be fixed where it happens. The parser is shared by other XCU tabs, so their tests run as a regression.
 - **G2** Same-place ambiguity at 7 mm: closed by rule (b), §5.3.
 - **G3** Families not compared: bends, reducers, flanges, expansion joints, displacements, forces, hangers (blocked on EF-05), nozzles, equipment, allowables, uniform loads, wind, offsets.
-- **G4** Process and rigid differences produce no transfer operation unless the review input selects them. The review input is to be built from the user's picks.
-- **G5** Writer for rigid weight not identified.
+- **G4** Process and rigid differences produce no transfer operation unless the review input selects them. The review input is to be built from the user's picks. The writers exist (Writer 1B writes rigid weight too).
+- **G5** Closed in review round 1: the rigid-weight writer is Writer 1B (`WEIGHT_RIGID | Rigid weight`); only the review input is missing (G4).
 - **G6** The Property Transfer tab's version gate (v14 only).
 - **G7** Speed: about 16-18 s per compare for 617 nodes in node.
-  - Must run in a Worker with progress; BM2, RMS-BLOW-1 and WSW are to be measured.
+  - Must run in a Worker with progress; BM2 and RMS-BLOW-1 are to be measured (and WSW once the Owner confirms it is public).
   - Target: EF-05 map + report under 5 s in the browser.
 - **G8** Structural writes that do not exist yet:
   - a new restraint block on a node that has none (the existing slot writer needs a block with a free slot: `RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED` / `RESTRAINT_TARGET_FREE_SLOT_REQUIRED`);
@@ -352,7 +404,7 @@ XCU (XML C)  ›  Utilities  ›  CII Find & Replace  ›  ↔ CII Find & Replac
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 "Compare & Transfer" is today's "Property Transfer" tab (same position), renamed and grown. The other six tabs do not change.
-All numbers in the mock-ups below are illustrative.
+All numbers in the mock-ups below are illustrative. (In the map mock-up, 3150's runner-up is 0.5 mm farther, under the 1 mm clear gap, so it waits for a pick.)
 
 ### 10.2 Screen 1: files and map settings
 
@@ -372,19 +424,19 @@ All numbers in the mock-ups below are illustrative.
 
 ```text
 ┌ Map ───────────────────────────────────────────────────────────────────────────────────────────┐
-│ same place 604 · moved 1 · your pick 0 · element only 2 · only in SOURCE 3 · only in TARGET 26  │
+│ same place 604 · moved 1 · your pick 1 · element only 2 · only in SOURCE 3 · only in TARGET 26  │
 │ Filter [all ▾]  Find node [     ]                       [Download map JSON]  [Load map JSON]    │
 ├──────┬──────────┬──────────┬────────────┬────────┬────────┬────────┬──────────────────────────┤
 │  ✓   │ SOURCE   │ TARGET   │ status     │ ΔX mm  │ ΔY mm  │ ΔZ mm  │ other candidates          │
 │  ✓   │ 2910     │ 3000     │ same place │  0.00  │  0.00  │  0.00  │ —                         │
 │  ✓   │ 2920     │ 3010     │ moved      │ 40.00  │  0.00  │  0.00  │ —                         │
-│  ○   │ 3150     │ ?        │ your pick  │        │        │        │ 3240 (0.0) · 10170 (3.0)  │
+│  ○   │ 3150     │ ?        │ your pick  │        │        │        │ 3240 (2.5) · 10170 (3.0)  │
 ├──────┴──────────┴──────────┴────────────┴────────┴────────┴────────┴──────────────────────────┤
 │ Selected pair · candidates, residuals and witnesses                                            │
 │ SOURCE NODE 2920 → TARGET NODE 3010   moved                                                    │
 │ ΔX 40 · ΔY 0 · ΔZ 0 mm    Other NODE candidates: none                                          │
-│ SOURCE ELEMENT witnesses: ELEMENTS#216 (2910→2920); ELEMENTS#218 (2920→2930)                   │
-│ TARGET ELEMENT witnesses: ELEMENTS#231 (3000→3010); ELEMENTS#232 (3010→3020)                   │
+│ SOURCE ELEMENT witnesses: ELEMENTS#216:15rows:3226-3240 · ELEMENTS#217:15rows:3241-3255        │
+│ TARGET ELEMENT witnesses: ELEMENTS#231:15rows:3451-3465 · ELEMENTS#232:15rows:3466-3480        │
 ├────────────────────────────────────────────────────────────────────────────────────────────────┤
 │                                                           [ Compare ▶ ]   [ Transfer ▶ ]       │
 └────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -453,20 +505,21 @@ Each step follows the usual cycle:
 | Step | Delivers | App / files | Closes | Done when |
 |---|---|---|---|---|
 | **M0** | Measurements and gap list | none (scratch) | — | **Done 2 Dec** (§9) |
-| **M1** | Map: wrapper module (passes, rules (a)/(b), anchors, element map, map JSON) + U0 | XCU `property-transfer/map.js` (new), `panel.js`, `app.js` tab label, mirrors; version gate 11 + 14 | G2, G6 | §12 M1 tests pass; demo pair maps 617/617 on itself |
-| **M2** | Report: the CII Workspace fed with the map; G1 fixed; families of §6.2 rows 1-6 + 12; U1 | XCU `property-transfer/report.js` (new); `parser/sections/elements.js` (G1) with regression | G1, G7 (Worker) | test pair: exactly the 8 edits shown, nothing else |
+| **M1** | Map: wrapper module (passes, rules (a)/(b), anchors, element map, map JSON) + U0; synthetic pair generator committed as a test helper | XCU `property-transfer/map.js` (new), `panel.js`, `app.js` and `docs/cii-fnr-vnext.html` tab label, served copies of the new UI files; version gate 11 + 14 | G2, G6 | §12 M1 tests pass; demo pair maps 617/617 on itself |
+| **M2** | Report: the CII Workspace fed with the map; G1 fixed; families of §6.2 rows 1-6 + 12; U1 | XCU `property-transfer/report.js` (new); the parser file where G1's cause is found (to be found first) with regression | G1, G7 (Worker) | test pair: exactly the expected rows of the edits manifest, nothing else. Each field edit gives 1 row in its family; a moved node gives GEOMETRY rows only (its position and the vectors of the elements touching it), all listed in the manifest |
 | **M2b** | Report: remaining families (rows 7-11) | XCU parser sections + delta modules | G3 | per-family synthetic edits shown exactly |
-| **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks; rigid-weight writer | G4, G5 | §7.4 proof passes on the test pair, BM2, RMS-BLOW-1, WSW; Owner opens the result in CAESAR II |
-| **M4** | Structural transfer (add/remove restraint, rigid, …); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
+| **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks (Writer 1B, incl. rigid weight) | G4 | §7.4 proof passes on the test pair, BM2 and RMS-BLOW-1 (WSW once confirmed public); Owner opens the result in CAESAR II |
+| **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
 
 ---
 
 ## 12. Test requirements
 
 ### 12.1 Fixtures
-- **Public models:** EF-05, BM2, RMS-BLOW-1, WSW, as step 10 CII v11.
+- **Public models:** EF-05, BM2, RMS-BLOW-1, as step 10 CII v11 (XCU holds BM2 and RMS-BLOW-1 as XML; their CII is made
+  by 3DC step 10). WSW (3DC `Benchmarks/WSW-2-RE-AFC*`) joins only after the Owner confirms it is public.
   - v14 copies are made with XCU's existing v11->v14 converter (`converters/scripts/cii-v11-v14-upstream`), so mixed pairs are tested.
-  - Private files (e.g. GLRD-SYS-20-10.CII) are used only on the Owner's machine and never committed.
+  - Private Owner models are used only on the Owner's machine and never committed.
 - **Synthetic pair generator** (test helper, from `make_pair.py`):
   - takes a CII and an edit list;
   - writes TARGET plus an edits manifest.
@@ -482,8 +535,16 @@ Each step follows the usual cycle:
   - deleted component -> its nodes "only in SOURCE", and the pairs after it keep the right partners although their numbers shifted;
   - frame shifted 1000 mm -> anchor request; with 3 anchors, all same place;
   - reversed, split and merged elements -> their statuses;
-  - map JSON round trip, and refusal when a sha does not match;
-  - tolerance limits enforced.
+  - map JSON round trip, and refusal when a sha does not match; reload with different settings re-runs and lists changed picks;
+  - an unticked auto pair stays unticked through the JSON and is not used;
+  - tolerance limits enforced (`movedMm` > `samePlaceMm`, ranges of §5.3 and §5.4);
+  - pass 2 never offers a TARGET node reserved by a pass-1 "your pick" row;
+  - refusals of §5.1: version 15, `#$` section out of order, NUMELT mismatch, non-mm units, UNITS differ;
+  - element only: a SOURCE node removed in TARGET but on a TARGET element -> element only with element and station;
+  - relative piece without COORDS -> listed until anchored; one anchor -> shift only; anchors across two pieces refused;
+  - duplicate FROM->TO elements: same count paired in order; different count -> ambiguous;
+  - restraints: several records paired by GUID / tag / CNode / direction; tie or different count -> held;
+  - CNode compared through the map; unmapped CNode -> held.
 - **M2 Report:**
   - for each synthetic edit kind, exactly the edited rows appear with the right SOURCE/TARGET values; no other changed row;
   - the first element record is reported (G1);
@@ -499,6 +560,10 @@ Each step follows the usual cycle:
 
 ### 12.3 Deliberate breaks (each must make a test fail)
 - Rule (b) off.
+- Rule (a) without the "no other SOURCE node claims it" check.
+- Clear gap check removed from rule (b).
+- Pass-1 "your pick" TARGET nodes not reserved in pass 2.
+- Restraint records paired by slot order.
 - Pass 2 run on all nodes instead of the leftovers.
 - Tolerance applied per axis instead of SRSS distance (the (5, 5, 5) test must fail).
 - Pass 1 run once instead of repeated.
@@ -518,7 +583,7 @@ Each step follows the usual cycle:
 
 ### 12.5 Performance
 - EF-05 map + report under 5 s in the browser (Worker, progress shown).
-- BM2, RMS-BLOW-1 and WSW are measured and recorded. Regressions over 20 % fail.
+- BM2 and RMS-BLOW-1 (and WSW once confirmed public) are measured and recorded. Regressions over 20 % fail.
 
 ### 12.6 Owner checks
 - The new TARGET opens in CAESAR II without errors.
@@ -528,7 +593,7 @@ Each step follows the usual cycle:
 
 ## 13. Risks and open points
 1. **G1 sits in the shared parser.** A fix changes what other XCU tabs read. Mitigation: the full XCU suite runs as a regression in M2, and any tab whose results change is listed for the Owner.
-2. **Restraint type codes** are shown as codes (their meaning is not mapped in the existing code). Pairing slots by type + direction is exact; naming the types is a later nicety.
+2. **Restraint type codes** are shown as codes (their meaning is not mapped in the existing code); naming the types is a later nicety. Restraint records pair by stable evidence only (§6.1); a node whose records cannot be paired is held, never guessed.
 3. **Process values are stored values**, not effective load-case meanings (rev 1.0). The report says "stored".
 4. **Speed on large models** (G7) may need the map pass split into pieces. To be measured in M1/M2.
 5. **Nodes 3 mm apart** (support/steel nodes next to pipe nodes): rule (b) handles EF-05. A model where the runner-up is closer than 1 mm will show "your pick"; that is intended.
@@ -543,4 +608,12 @@ Each step follows the usual cycle:
   - One flow Map -> Compare | Transfer on two CII files, v11 and v14.
   - Report families keyed by the mapped To node / node.
   - Reuse table; M0 measurements and gaps G1-G8; ASCII UI; roadmap M1-M4 / U0-U4; test requirements.
+  - Replaces from Revision 1.0: TARGET0 / TARGET1 become TARGET / New TARGET; the v14-only scope becomes v11 + v14.
+  - Review round 1 (3 Dec): restraint records pair by the existing stable-evidence pairing (not by type or order);
+    CNode through the map; units must match; how the engine is called in the plant frame (placeholder anchor, per piece
+    pair) and per-piece poses; exact pass rules (rule (b) runner-up, ties, 1e-6 mm, reserved your-pick nodes, ranges);
+    element map rules for split, merged and duplicate FROM->TO; map file fields for unticks, element only, poses and
+    counts; numeric tolerance as the engine (absolute 1e-9); served-copy policy for Pages; G5 closed (Writer 1B writes
+    rigid weight); Writer 1C needs v11 on both sides; rule (b) marked as proposed; M0 scripts not in the repo; more tests
+    and deliberate breaks.
 - **1.0 (28 Oct 2026):** concept and functional specification (two paths: node -> element -> data, node -> data), P0-P6 phases, R0 read-only tab.
