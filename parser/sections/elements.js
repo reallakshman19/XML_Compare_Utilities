@@ -41,13 +41,24 @@ function isElementHeader(parts) {
   return Number.isFinite(od) && od > 10;
 }
 
+// In the fixed 15-row layout the row position already marks the header, so the
+// OD > 10 guess (needed only by the legacy scan to find element starts) does
+// not apply: a stored OD of 0 is legal (EF-05 step 10, first element 10->30).
+function isCanonicalElementHeader(parts) {
+  if (!Array.isArray(parts) || parts.length < 6) return false;
+  const [from, to, dx, dy, dz, od] = parts;
+  if (!Number.isInteger(from) || from <= 0 || from > 99999) return false;
+  if (!Number.isInteger(to) || to <= 0 || to > 99999 || from === to) return false;
+  return [dx, dy, dz].every(Number.isFinite) && Number.isFinite(od) && od >= 0;
+}
+
 function canonicalBlocks(lines) {
   const rows = lines.filter((line) => line.trim() && !line.trim().startsWith('*'));
   if (!rows.length || rows.length % ELEMENT_BLOCK_ROWS !== 0) return null;
   const blocks = [];
   for (let offset = 0; offset < rows.length; offset += ELEMENT_BLOCK_ROWS) {
     const decoded = rows.slice(offset, offset + ELEMENT_BLOCK_ROWS).map((row) => decodeCiiNumericRow(row));
-    if (!isElementHeader(decoded[0])) return null;
+    if (!isCanonicalElementHeader(decoded[0])) return null;
     blocks.push(decoded);
   }
   return blocks;
@@ -119,7 +130,9 @@ export function parseElements(lines, log) {
   const elements = [];
   const nodes = {};
   let blocks = canonicalBlocks(lines);
+  const canonical = Boolean(blocks);
   if (!blocks) blocks = legacyBlocks(lines, log);
+  const headerOk = canonical ? isCanonicalElementHeader : isElementHeader;
   if (!blocks.length) {
     log.push({ level: 'WARN', msg: 'ELEMENTS: no element blocks detected — check fixed-field format' });
     return { elements, nodes };
@@ -130,7 +143,7 @@ export function parseElements(lines, log) {
 
   for (let idx = 0; idx < blocks.length; idx += 1) {
     const header = blocks[idx][0] || [];
-    if (!isElementHeader(header)) {
+    if (!headerOk(header)) {
       log.push({ level: 'ERROR', msg: `ELEMENTS: invalid fixed-field header at block ${idx + 1}` });
       continue;
     }
@@ -174,6 +187,7 @@ export function parseElements(lines, log) {
       poisson,
       material,
       length: pipeLength(dx, dy, dz),
+      ...(od === 0 ? { odNotStored: true } : {}),
       fromPos: { ...origin },
       toPos: { ...toPos },
       hasBend: false,

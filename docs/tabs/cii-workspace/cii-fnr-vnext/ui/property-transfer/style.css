@@ -22,7 +22,14 @@
 [data-cm] .cm-toolbar {display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.6rem 0;}
 [data-cm] .cm-table {max-height:28rem;overflow:auto;}
 [data-cm] .cm-table table {min-width:860px;}
-[data-cm] tr.selected td {outline:2px solid currentColor;outline-offset:-2px;}
-[data-cm] tbody tr {cursor:pointer;}
+[data-cm] tr.selected td,[data-cr] tr.selected td {outline:2px solid currentColor;outline-offset:-2px;}
+[data-cm] tbody tr,[data-cr] tbody tr {cursor:pointer;}
 [data-cm] .cm-details {white-space:pre-wrap;border:1px solid var(--line,#657080);border-radius:8px;padding:.8rem;margin:.6rem 0;}
 [data-property-transfer-area] details.pt-r0 {margin-top:1.4rem;border-top:1px solid var(--line,#657080);padding-top:.8rem;}
+/* Compare report (M2 / U1). */
+[data-cr] {margin-top:1.4rem;border-top:1px solid var(--line,#657080);padding-top:.6rem;}
+[data-cr] .cm-table table {min-width:980px;}
+[data-cr] .cm-counts {font-weight:600;}
+[data-cr] .cm-toolbar {display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.6rem 0;}
+[data-cr] .cm-table {max-height:28rem;overflow:auto;}
+[data-cr] .cm-details {white-space:pre-wrap;border:1px solid var(--line,#657080);border-radius:8px;padding:.8rem;margin:.6rem 0;}

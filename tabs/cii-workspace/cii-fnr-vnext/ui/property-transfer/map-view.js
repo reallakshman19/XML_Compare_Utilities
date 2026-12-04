@@ -1,4 +1,4 @@
-/* CIIFR Compare & Transfer, U0 (concept note Rev 2.0 §10.2-10.3): files, map settings, the map table,
+/* CIIFR Compare & Transfer, U0 (concept note §10.2-10.3): files, map settings, the map table,
  * the Selected pair text, map download/load and the public demo pair. Read only: never writes CII bytes.
  * The map logic is loaded from the repo-root tabs/ folder (as CIIFR_GEO does), never from served engine copies. */
 export function rootModuleUrl(path, moduleUrl = import.meta.url) {
@@ -15,6 +15,9 @@ export function mountCiifrMap(panel) {
   if (!area) return { getState: () => ({ mounted: false }) };
   const $ = (s) => area.querySelector(s);
   const docs = { source: null, target: null }, reads = { source: 0, target: 0 };
+  const files = { source: null, target: null };   // bytes, name and text of each read file, for the report (M2)
+  const listeners = new Set();
+  let lastMap = null;
   const state = { map: null, picks: new Map(), unticks: new Set(), anchors: [], selected: null, lib: null, busy: 0 };
   const status = (text) => { $('[data-cm-status]').textContent = text; };
   const lib = async () => {
@@ -39,6 +42,7 @@ export function mountCiifrMap(panel) {
     const doc = L.readCiiForMap({ text, name, sha256: await sha256(bytes), side: side.toUpperCase() });
     if (request !== reads[side]) return false;   // a newer file (or the demo) was chosen meanwhile
     docs[side] = doc;
+    files[side] = { bytes, name, text };
     $('[data-cm-file-status="' + side + '"]').textContent = name + ' · v' + doc.version + ' · ' + doc.nodes + ' nodes · ' +
       doc.elements + ' elements · ' + doc.graph.components.length + ' piece(s) · sha ' + doc.sha256.slice(0, 12) + '…';
     return true;
@@ -82,6 +86,7 @@ export function mountCiifrMap(panel) {
   const fmt = (v) => (Number.isFinite(v) ? v.toFixed(2) : '');
   function render() {
     const map = state.map, body = $('[data-cm-rows]');
+    if (map !== lastMap) { lastMap = map; for (const listener of listeners) listener(); }
     body.replaceChildren();
     $('[data-cm-download]').disabled = !map;
     if (!map) { $('[data-cm-counts]').textContent = 'No map yet.'; $('[data-cm-details]').textContent = 'Select a row of the map.'; return; }
@@ -155,7 +160,7 @@ export function mountCiifrMap(panel) {
   for (const side of ['source', 'target']) {
     $('[data-cm-file="' + side + '"]').addEventListener('change', async (event) => {
       const request = ++reads[side], file = event.target.files?.[0];
-      docs[side] = null; resetChoices();
+      docs[side] = null; files[side] = null; resetChoices();
       $('[data-cm-file-status="' + side + '"]').textContent = file ? 'Reading ' + file.name + '…' : 'No file loaded.';
       if (!file) return;
       try {
@@ -234,5 +239,9 @@ export function mountCiifrMap(panel) {
   $('[data-cm-find]').addEventListener('input', () => { if (state.map) render(); });
   status('Load SOURCE and TARGET CII (v11 or v14), or the public demo pair. Nothing is written.');
   return { getState: () => ({ mounted: true, counts: state.map?.counts || null, anchors: state.anchors.length }),
-    map: () => state.map };
+    map: () => state.map,
+    // The map with the two files it was made from, for the report (M2); null until both are read and mapped.
+    pair: () => (state.map && docs.source && docs.target && files.source && files.target ? { map: state.map, mapLib: state.lib,
+      source: { ...files.source, doc: docs.source }, target: { ...files.target, doc: docs.target } } : null),
+    onMapChange: (listener) => { listeners.add(listener); } };
 }
