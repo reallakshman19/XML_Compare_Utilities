@@ -1,10 +1,12 @@
 /* CIIFR Compare & Transfer, U1 (concept note §10.4): the compare report screen. Read only: never writes CII bytes.
  * The report runs in a module Worker (note G7) loaded from the repo-root tabs/ folder; if the browser cannot start
- * it, the same module runs on the page. */
+ * it, the same module runs on the page. A Worker job that sends no message for WORKER_SILENCE_MS is given up and run on
+ * the page too (M2b-1, N4), so the screen never stays at "Comparing…". */
 import { rootModuleUrl } from './map-view.js';
 
 const HERE = 'tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/';
 const ROW_LIMIT = 500;
+export const WORKER_SILENCE_MS = 60000;
 const OUTCOME_FILTERS = {
   differences: (r) => r.family !== 'Not compared' && r.outcome !== 'held',
   held: (r) => r.outcome === 'held',
@@ -12,7 +14,10 @@ const OUTCOME_FILTERS = {
   all: () => true,
 };
 
-export function mountCiifrReport(panel, mapApi) {
+/** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. */
+export function mountCiifrReport(panel, mapApi, options = {}) {
+  const silenceMs = options.workerSilenceMs ?? WORKER_SILENCE_MS;
+  const createWorker = options.createWorker || ((url) => new Worker(url, { type: 'module' }));
   const area = panel?.querySelector?.('[data-cr]');
   if (!area || !mapApi?.pair) return { getState: () => ({ mounted: false }) };
   const $ = (s) => area.querySelector(s);
@@ -35,30 +40,41 @@ export function mountCiifrReport(panel, mapApi) {
   function ensureWorker() {
     if (state.worker) return state.worker;
     let worker;
-    try { worker = new Worker(rootModuleUrl(HERE + 'report-worker.js'), { type: 'module' }); }
+    try { worker = createWorker(rootModuleUrl(HERE + 'report-worker.js')); }
     catch (error) { return null; }
     worker.onmessage = (event) => {
       const m = event.data || {}, job = state.job;
       if (!job || m.id !== job.id) return;
-      if (m.progress) { if (job.id === state.run) status('Comparing… ' + m.progress + '.'); return; }
-      state.job = null;
+      if (m.progress) { watch(job); if (job.id === state.run) status('Comparing… ' + m.progress + '.'); return; }
+      clearTimeout(job.timer); state.job = null;
       if (m.error) job.reject(Object.assign(new Error(m.error), { code: m.code })); else job.resolve(m.report);
     };
     worker.onerror = (event) => {
       event.preventDefault?.();
       worker.terminate(); if (state.worker === worker) state.worker = null;
       const job = state.job; state.job = null;
+      if (job) clearTimeout(job.timer);
       job?.reject(Object.assign(new Error('WORKER_FAILED'), { fallback: true }));
     };
     state.worker = worker;
     return worker;
   }
+  // N4: a Worker that dies without an error event (or hangs) sends nothing more; after silenceMs the job runs on the page.
+  function watch(job) {
+    clearTimeout(job.timer);
+    job.timer = setTimeout(() => {
+      if (state.job !== job) return;
+      state.job = null; state.worker?.terminate(); state.worker = null;
+      job.reject(Object.assign(new Error('CIIFR_REPORT_WORKER_SILENT'), { fallback: true, silent: true }));
+    }, silenceMs);
+  }
   function inWorker(pair, run) {
-    if (state.job) { state.worker?.terminate(); state.worker = null; state.job.reject(new Error('CIIFR_REPORT_SUPERSEDED')); state.job = null; }
+    if (state.job) { clearTimeout(state.job.timer); state.worker?.terminate(); state.worker = null; state.job.reject(new Error('CIIFR_REPORT_SUPERSEDED')); state.job = null; }
     const worker = ensureWorker();
     if (!worker) return Promise.reject(Object.assign(new Error('WORKER_UNAVAILABLE'), { fallback: true }));
     return new Promise((resolve, reject) => {
-      state.job = { id: run, resolve, reject };
+      state.job = { id: run, resolve, reject, timer: null };
+      watch(state.job);
       worker.postMessage({ id: run, map: pair.map,
         source: { bytes: pair.source.bytes, name: pair.source.name }, target: { bytes: pair.target.bytes, name: pair.target.name } });
     });
@@ -76,7 +92,7 @@ export function mountCiifrReport(panel, mapApi) {
       try { report = await inWorker(pair, run); }
       catch (error) {
         if (!error.fallback) throw error;
-        where = 'on the page (no background worker)';
+        where = error.silent ? 'on the page (the background worker stopped answering)' : 'on the page (no background worker)';
         status('Comparing… (on the page).');
         await new Promise((r) => setTimeout(r, 0));
         report = await (await engine()).buildCompareReport({ map: pair.map, source: pair.source, target: pair.target },
@@ -90,7 +106,8 @@ export function mountCiifrReport(panel, mapApi) {
     if (run !== state.run) return;
     state.report = report; state.pair = pair;
     const ms = Math.round(performance.now() - t0);
-    status('Report ready (' + where + ', ' + ms + ' ms). ' + report.engine.comparedPropertyCount + ' properties compared. Nothing was written.');
+    const compared = report.comparedPropertyCount ?? report.engine.comparedPropertyCount;
+    status('Report ready (' + where + ', ' + ms + ' ms). ' + compared + ' properties compared. Nothing was written.');
     render();
   }
 
@@ -118,7 +135,8 @@ export function mountCiifrReport(panel, mapApi) {
       const tr = document.createElement('tr');
       tr.tabIndex = 0;
       if (state.selected === row) tr.className = 'selected';
-      for (const v of [row.sourceKey, row.targetKey, row.mapStatus, row.family, row.property, row.sourceValue, row.targetValue, row.delta, row.outcome]) cell(tr, v);
+      for (const v of [row.sourceKey, row.targetKey, row.mapStatus, row.family, row.property, row.sourceValue, row.targetValue, row.delta,
+        row.outcome + (row.partial ? ' (partial)' : '')]) cell(tr, v);
       tr.addEventListener('click', () => select(row));
       tr.addEventListener('keydown', (event) => { if (['Enter', ' '].includes(event.key) && event.target === tr) { event.preventDefault(); select(row); } });
       body.append(tr);
@@ -133,6 +151,7 @@ export function mountCiifrReport(panel, mapApi) {
     const lines = [row.family + ' · ' + row.property + ' · ' + row.outcome,
       'SOURCE ' + (row.sourceKey || '—') + ' = ' + (row.sourceValue || '—'), 'TARGET ' + (row.targetKey || '—') + ' = ' + (row.targetValue || '—')];
     if (row.delta) lines.push('Δ ' + row.delta);
+    if (row.partial) lines.push('Partial: the engine compares this property only in part (e.g. a raw code whose meaning is not mapped).');
     if (row.sourceWitness || row.targetWitness) lines.push('Witness: ' + [row.sourceWitness, row.targetWitness].filter(Boolean).join(' · '));
     const ends = (key) => (key || '').split(/->| rigid/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
     const nodes = row.sourceNode ? [['source', row.sourceNode]] : row.targetNode && !row.sourceKey ? [['target', row.targetNode]]

@@ -1,7 +1,8 @@
 /* CIIFR Compare & Transfer, step M2: the report's text helpers (CSV, JSON, raw CII rows). No engine imports, so the
  * screen can load this on the page while the report itself runs in the Worker (review round 1, N3). */
+// Note 6.4: the 11 columns of M2, then (M2b-1, N6) 'partial' at the end, so the first 11 stay in place.
 export const CSV_COLUMNS = Object.freeze(['family', 'property', 'sourceKey', 'targetKey', 'mapStatus', 'outcome',
-  'sourceValue', 'targetValue', 'delta', 'sourceWitness', 'targetWitness']);
+  'sourceValue', 'targetValue', 'delta', 'sourceWitness', 'targetWitness', 'partial']);
 
 // True ISO-8859-1 text of CII bytes (one char per byte), as map-view.js reads them.
 export function latin1Text(bytes) {
@@ -27,10 +28,12 @@ export function csvCell(value) {
   if (/^[=+\-@]/.test(s) && !NUMBER.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
+// A row the engine marks partly qualified (e.g. a raw code whose meaning is not mapped) says 'partial' (N6).
+const csvValue = (row, column) => (column === 'partial' ? (row.partial ? 'partial' : '') : row[column]);
 /** Note 6.4 CSV: a UTF-8 byte-order mark (Excel then reads node names right), one header line, then the listed rows
  * (CRLF, as Excel expects). */
 export function reportCsvText(report, rows = report.rows) {
-  return '﻿' + [CSV_COLUMNS.join(','), ...rows.map((r) => CSV_COLUMNS.map((c) => csvCell(r[c])).join(','))].join('\r\n') + '\r\n';
+  return '﻿' + [CSV_COLUMNS.join(','), ...rows.map((r) => CSV_COLUMNS.map((c) => csvCell(csvValue(r, c))).join(','))].join('\r\n') + '\r\n';
 }
 /** Note 6.4 JSON: CIIFR.CompareReport.v1. */
 export function reportJsonText(report) {

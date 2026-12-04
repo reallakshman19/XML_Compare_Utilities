@@ -7,10 +7,21 @@
  *   { kind:'NODE_MOVE', node, by:[dx,dy,dz] }   moves one node alone (its element deltas and any COORDS row)
  *   { kind:'FRAME_SHIFT', by:[dx,dy,dz] }       moves every COORDS row (the whole model in the plant frame)
  *   { kind:'DELETE_END_ELEMENT', element }      removes an element whose one end has no other element
- *   { kind:'RENUMBER', from, add }              node numbers >= from get + add (ELEMENTS FROM/TO and COORDS)
+ *   { kind:'RENUMBER', from, add, aux? }        node numbers >= from get + add (ELEMENTS FROM/TO and COORDS; with
+ *                                               aux:true also the bend node fields, as CAESAR renumbers them)
+ *   { kind:'REVERSE_ELEMENT', element }         stores the element TO->FROM (ends swapped, delta negated)
+ * Auxiliary records an element points to (M2b-1; section 'BEND'):
+ *   { kind:'AUX_RECORD_FIELD', section, element, row, field, value }  a field of the record the element points to
+ *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
+ *   { kind:'AUX_POINTER_SWAP', section, a, b }   swaps two elements' pointers and their records (content per element kept)
+ *   { kind:'AUX_RECORD_ADD', section, element, rows:[[...],...] }     appends a record, points the element at it, +1 CONTROL
  * M1 scope: DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS only (geometry for the map);
- * the auxiliary sections are not renumbered here (M2 extends the helper for the report). */
+ * the restraint and other auxiliary sections are not renumbered here.
+ * The auxiliary layout below is written down here on its own (not imported from aux-records.js), so the tests check the
+ * reader against an independent statement of the layout (note §6.2.1). */
 const ROWS = 15, WIDTH = 13;
+// Section -> rows per record, the element block row and field of its pointer, its CONTROL count (row, field), node fields.
+const AUX = Object.freeze({ BEND: { rows: 3, pointerRow: 12, pointerField: 0, control: [1, 0], nodeFields: [[0, 3], [0, 5], [1, 1]] } });
 
 export function formatCiiField(value) {
   const v = Number(value);
@@ -41,6 +52,71 @@ function writeField(lines, row, f, value) {
   const line = lines[row].padEnd(2 + WIDTH * (f + 1), ' ');
   lines[row] = line.slice(0, 2 + WIDTH * f) + formatCiiField(value) + line.slice(2 + WIDTH * (f + 1));
 }
+// Integer fields (pointer rows, CONTROL) keep their integer form, right-aligned in the same 13-character slot.
+function writeInteger(lines, row, f, value) {
+  const line = lines[row].padEnd(2 + WIDTH * (f + 1), ' ');
+  lines[row] = line.slice(0, 2 + WIDTH * f) + String(Math.round(value)).padStart(WIDTH, ' ') + line.slice(2 + WIDTH * (f + 1));
+}
+function auxOf(section) {
+  const aux = AUX[section];
+  if (!aux) throw new Error('SYNTHETIC_AUX_SECTION_UNKNOWN:' + section);
+  return aux;
+}
+const pointerAt = (lines, el, aux) => readField(lines[el.row + aux.pointerRow], aux.pointerField);
+function recordStart(lines, section, el) {
+  const aux = auxOf(section), p = pointerAt(lines, el, aux);
+  if (!(p > 0)) throw new Error('SYNTHETIC_ELEMENT_HAS_NO_RECORD:' + section + ':' + (el.e + 1));
+  return sectionAt(lines, section).start + (p - 1) * aux.rows;
+}
+function elementAt(lines, number) {
+  const el = elements(lines)[number - 1];
+  if (!el) throw new Error('SYNTHETIC_ELEMENT_MISSING:' + number);
+  return el;
+}
+function auxEdit(lines, edit) {
+  const aux = auxOf(edit.section);
+  if (edit.kind === 'AUX_RECORD_FIELD') {
+    const el = elementAt(lines, edit.element), row = recordStart(lines, edit.section, el) + edit.row, before = readField(lines[row], edit.field);
+    writeField(lines, row, edit.field, edit.value);
+    return { ...edit, from: String(el.from), to: String(el.to), pointer: pointerAt(lines, el, aux), before, after: readField(lines[row], edit.field) };
+  }
+  if (edit.kind === 'AUX_POINTER_SET') {
+    const el = elementAt(lines, edit.element), before = pointerAt(lines, el, aux);
+    writeInteger(lines, el.row + aux.pointerRow, aux.pointerField, edit.pointer);
+    return { ...edit, from: String(el.from), to: String(el.to), before };
+  }
+  if (edit.kind === 'AUX_POINTER_SWAP') {
+    const a = elementAt(lines, edit.a), b = elementAt(lines, edit.b), ra = recordStart(lines, edit.section, a), rb = recordStart(lines, edit.section, b);
+    const pa = pointerAt(lines, a, aux), pb = pointerAt(lines, b, aux), rowsA = lines.slice(ra, ra + aux.rows), rowsB = lines.slice(rb, rb + aux.rows);
+    lines.splice(ra, aux.rows, ...rowsB); lines.splice(rb, aux.rows, ...rowsA);
+    writeInteger(lines, a.row + aux.pointerRow, aux.pointerField, pb); writeInteger(lines, b.row + aux.pointerRow, aux.pointerField, pa);
+    return { ...edit, pointers: [pa, pb] };
+  }
+  if (edit.kind !== 'AUX_RECORD_ADD') throw new Error('SYNTHETIC_EDIT_KIND_UNKNOWN:' + edit.kind);
+  const el = elementAt(lines, edit.element), range = sectionAt(lines, edit.section);
+  if (edit.rows?.length !== aux.rows) throw new Error('SYNTHETIC_AUX_RECORD_SHAPE:' + edit.section);
+  const pointer = (range.end - range.start) / aux.rows + 1;
+  lines.splice(range.end, 0, ...edit.rows.map((values) => '  ' + values.map(formatCiiField).join('')));
+  writeInteger(lines, el.row + aux.pointerRow, aux.pointerField, pointer);
+  const control = sectionAt(lines, 'CONTROL').start + aux.control[0];
+  const count = readField(lines[control], aux.control[1]);
+  if (aux.control[1] === 0) lines[control] = String(count + 1).padStart(15, ' ') + lines[control].slice(15);
+  else writeInteger(lines, control, aux.control[1], count + 1);
+  return { ...edit, from: String(el.from), to: String(el.to), pointer };
+}
+function renumberAux(lines, edit) {
+  let changed = 0;
+  for (const [section, aux] of Object.entries(AUX)) {
+    let range;
+    try { range = sectionAt(lines, section); } catch { continue; }
+    for (let r = range.start; r + aux.rows <= range.end; r += aux.rows) for (const [row, f] of aux.nodeFields) {
+      const n = readField(lines[r + row], f);
+      if (n && n >= edit.from) { writeField(lines, r + row, f, n + edit.add); changed++; }
+    }
+  }
+  return changed;
+}
+
 function elements(lines) {
   const { start, end } = sectionAt(lines, 'ELEMENTS');
   const count = (end - start) / ROWS;
@@ -121,7 +197,14 @@ export function makeSyntheticPair(text, edits = []) {
         if (n >= edit.from) { writeField(lines, el.row, f, n + edit.add); changed++; }
       }
       for (const c of coordsRows(lines)) if (c.node >= edit.from) { c.node += edit.add; writeCoords(lines, c); }
-      manifest.push({ ...edit, fieldsChanged: changed });
+      manifest.push({ ...edit, fieldsChanged: changed, ...(edit.aux ? { auxFieldsChanged: renumberAux(lines, edit) } : {}) });
+    } else if (edit.kind === 'REVERSE_ELEMENT') {
+      const el = elementAt(lines, edit.element);
+      const v = [0, 1, 2, 3, 4].map((f) => readField(lines[el.row], f));
+      [v[1], v[0], -v[2], -v[3], -v[4]].forEach((value, f) => writeField(lines, el.row, f, value));
+      manifest.push({ ...edit, from: String(el.from), to: String(el.to) });
+    } else if (edit.kind.startsWith('AUX_')) {
+      manifest.push(auxEdit(lines, edit));
     } else throw new Error('SYNTHETIC_EDIT_KIND_UNKNOWN:' + edit.kind);
   }
   return { text: lines.join(eol), manifest };

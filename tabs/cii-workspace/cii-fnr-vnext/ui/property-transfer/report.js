@@ -3,7 +3,9 @@
  * The node map (map.js) is handed to the existing CII Workspace engine as its node and element
  * correspondence; the engine's own custody, component, identity, delta and restraint-pairing steps run
  * unchanged. Only the engine's correspondence search (Method A/B propagation from every seed, about
- * 37 s on EF-05) is replaced, because the map already is that correspondence. */
+ * 37 s on EF-05) is replaced, because the map already is that correspondence.
+ * M2b-1 (note Rev 2.4): the Bends family is read exactly by element pointer (aux-records.js) and compared by aux-compare.js;
+ * the engine and the shared parser are not changed. */
 import { intakeCiiWorkspaceDocument } from '../../../cii-workspace-intake.js';
 import { adaptCiiDocumentToTopologyGraph } from '../../../cii-workspace-topology-adapter.js';
 import { applyCiiNodeCustodyGates } from '../../../cii-workspace-node-custody.js';
@@ -16,6 +18,8 @@ import { augmentCiiEngineeringDeltasWithRestraintSlots } from '../../../cii-work
 import { augmentCiiEngineeringDeltasWithWriter1CSifFields } from '../../../cii-workspace-writer1c-sif-deltas.js';
 import { NODE_MAP_SCHEMA, STATUS, ELEMENT_STATUS, nodeCorrespondence, readCiiForMap } from './map.js';
 import { latin1Text } from './report-text.js';
+import { readAuxRecords } from './aux-records.js';
+import { compareAuxFamily } from './aux-compare.js';
 export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
 export const COMPARE_REPORT_SCHEMA = 'CIIFR.CompareReport.v1';
@@ -23,12 +27,12 @@ export const GEOMETRY_TOLERANCE_MM = 0.01;   // note 6.3, the engine's geometry 
 export const OUTCOME = Object.freeze({
   SAME: 'same', CHANGED: 'changed', ONLY_SOURCE: 'only in SOURCE', ONLY_TARGET: 'only in TARGET',
   NOT_MAPPED: 'not mapped', HELD: 'held' });
-// Note 6.2 rows 1-6 and 12 (M2). Engine category -> report family.
+// Note 6.2 rows 1-6 and 12 (M2). Engine category -> report family. Row 7 (Bends, M2b-1) is read by aux-records.js.
 export const FAMILY = Object.freeze({
   PROCESS: 'Process', PIPE_SIZE: 'Pipe size and wall', WALL: 'Pipe size and wall', RESTRAINT: 'Restraints',
   WEIGHT_RIGID: 'Rigids', SIF_TEE: 'SIF & tees', NODE_NAME: 'Node names', GEOMETRY: 'Geometry' });
 export const FAMILY_ORDER = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'SIF & tees',
-  'Node names', 'Geometry', 'Not compared']);
+  'Node names', 'Bends', 'Geometry', 'Not compared']);
 const RESTRAINT_RECORD_SET = 'Qualified restraint numeric record set';
 const RESTRAINT_PAIRING = 'Qualified restraint record pairing';
 // The restraint data rows of note 6.2 row 3 (the engine's other RESTRAINT rows are Writer plan state, not data).
@@ -40,7 +44,10 @@ const ENGINE_LIMIT_FAMILY = Object.freeze({ restraints: 'Restraints', sifTee: 'S
 const AUTHORITY = 'CIIFR_NODE_MAP';
 // The limits this report states with every download (note 6.4: "the limitations list").
 export const REPORT_LIMITS = Object.freeze([
-  'Families of note 6.2 rows 7-11 (bends, reducers, flanges, expansion joints, displacements, forces, hangers, nozzles, equipment, allowables, uniform loads, wind, offsets) are not compared yet (M2b).',
+  'Families of note 6.2 rows 8-11 (reducers, flanges, expansion joints, displacements, forces, hangers, nozzles, equipment, allowables, uniform loads, wind, offsets) are not compared yet (M2b).',
+  'Bend node fields (node 1-3) are compared as an offset from the TO node of their element: they are not element nodes, so the node map cannot translate them.',
+  'A bend on a reversed element is held: the bend belongs to the TO end, so its fields do not line up.',
+  'Bend type codes and angle codes (e.g. -2.0202) are compared as stored; their meaning is not mapped.',
   'Only elements the map marks mapped or reversed are compared; split, merged, ambiguous and not-mapped elements are listed under "Not compared".',
   'Restraint type codes are compared as codes; their meaning is not mapped.',
   'Node position is compared in the map frame (plant COORDS, or the anchor pose); element vectors are compared as stored, without the pose rotation.',
@@ -185,8 +192,8 @@ export async function buildCompareReport(input, options = {}) {
 
   const elementNumbers = (corrRow) => (corrRow ? { sourceElement: corrRow.evidence?.sourceElement ?? null,
     targetElement: corrRow.evidence?.targetElement ?? null } : {});
-  const elementStatus = (corrRow) => {
-    const mapEl = mapElementBySource.get(corrRow?.evidence?.sourceElement);
+  const elementStatus = (corrRow) => mapElementStatus(mapElementBySource.get(corrRow?.evidence?.sourceElement));
+  const mapElementStatus = (mapEl) => {
     if (!mapEl) return '';
     const [from, to] = mapEl.source.split('->');
     const ends = [nodeRowBySource.get(from), nodeRowBySource.get(to)];
@@ -308,6 +315,14 @@ export async function buildCompareReport(input, options = {}) {
       delta: '', sourceWitness: held ? (comp.evidence?.blockers || []).join(', ') : '', targetWitness: '' });
   }
 
+  // Bends (note 6.2 row 7, M2b-1): the record each mapped element points to, read exactly on both sides.
+  const bends = compareAuxFamily('BEND', 'Bends', map, readAuxRecords(latin1Text(source.bytes), 'BEND'),
+    readAuxRecords(latin1Text(target.bytes), 'BEND'), mapElementStatus);
+  for (const item of bends.items) {
+    bump('Bends', item.outcome);
+    if (item.outcome !== OUTCOME.SAME) rows.push(item);
+  }
+
   // Node position in the map frame (note 6.2 row 12; the engine's native basis starts every file at 0,0,0).
   for (const r of map.nodes) {
     if (!r.source || !r.target || r.decidedBy === 'UNTICKED') continue;
@@ -358,6 +373,7 @@ export async function buildCompareReport(input, options = {}) {
   const familyLimits = (deltas.limitations || []).filter((l) => ENGINE_LIMIT_FAMILY[l.family] && ['BLOCKED', 'LIMITED'].includes(l.comparisonState))
     .map((l) => ({ family: ENGINE_LIMIT_FAMILY[l.family], state: l.comparisonState, sourceState: l.sourceState, targetState: l.targetState,
       reason: l.reason || '' }));
+  if (bends.blocked) familyLimits.push(bends.blocked);
   for (const l of familyLimits) counts[l.family].notCompared = l.state + (l.reason ? ': ' + l.reason : '');
   return {
     schema: COMPARE_REPORT_SCHEMA,
@@ -366,6 +382,8 @@ export async function buildCompareReport(input, options = {}) {
     map: { schema: map.schema, createdAt: map.createdAt, source: map.source, target: map.target, settings: map.settings, counts: map.counts },
     engine: { schema: deltas.schema, comparedPropertyCount: deltas.summary?.comparedPropertyCount ?? null,
       correspondenceIdentity: correspondence.correspondenceIdentity },
+    // The engine's count plus the properties this report compares itself from the exact records (Bends).
+    comparedPropertyCount: (deltas.summary?.comparedPropertyCount ?? 0) + counts.Bends.compared,
     counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +
       (l.reason ? ': ' + l.reason : '') + ').'), ...REPORT_LIMITS],
   };
