@@ -23,7 +23,18 @@
  * reader against an independent statement of the layout (note §6.2.1). */
 const ROWS = 15, WIDTH = 13;
 // Section -> rows per record, the element block row and field of its pointer, its CONTROL count (row, field), node fields.
-const AUX = Object.freeze({ BEND: { rows: 3, pointerRow: 12, pointerField: 0, control: [1, 0], nodeFields: [[0, 3], [0, 5], [1, 1]] } });
+// rows: rows per record, or { version: rows } where the record size depends on the CII version (note §6.2.2).
+const AUX = Object.freeze({
+  BEND: { rows: 3, pointerRow: 12, pointerField: 0, control: [1, 0], nodeFields: [[0, 3], [0, 5], [1, 1]] },
+  REDUCERS: { rows: { 11: 1, 14: 2 }, pointerRow: 14, pointerField: 0, control: [0, 4], nodeFields: [] },
+  FLANGES: { rows: { 14: 12 }, pointerRow: 14, pointerField: 1, control: [0, 5], nodeFields: [] },
+  ALLOWBLS: { rows: { 11: 26, 14: 28 }, pointerRow: 13, pointerField: 3, control: [2, 3], nodeFields: [] },
+});
+/** The CII version of the lines (VERSION row 1, second number), e.g. 11 or 14. */
+function versionOf(lines) {
+  const at = lines.findIndex((l) => l.trim() === '#$ VERSION');
+  return Math.round(Number(String(lines[at + 1] || '').trim().split(/\s+/)[1]));
+}
 
 export function formatCiiField(value) {
   const v = Number(value);
@@ -59,14 +70,16 @@ function writeInteger(lines, row, f, value) {
   const line = lines[row].padEnd(2 + WIDTH * (f + 1), ' ');
   lines[row] = line.slice(0, 2 + WIDTH * f) + String(Math.round(value)).padStart(WIDTH, ' ') + line.slice(2 + WIDTH * (f + 1));
 }
-function auxOf(section) {
+function auxOf(section, lines) {
   const aux = AUX[section];
   if (!aux) throw new Error('SYNTHETIC_AUX_SECTION_UNKNOWN:' + section);
-  return aux;
+  const rows = typeof aux.rows === 'number' ? aux.rows : aux.rows[versionOf(lines)];
+  if (!rows) throw new Error('SYNTHETIC_AUX_VERSION_NOT_MEASURED:' + section + ':v' + versionOf(lines));
+  return { ...aux, rows };
 }
 const pointerAt = (lines, el, aux) => readField(lines[el.row + aux.pointerRow], aux.pointerField);
 function recordStart(lines, section, el) {
-  const aux = auxOf(section), p = pointerAt(lines, el, aux);
+  const aux = auxOf(section, lines), p = pointerAt(lines, el, aux);
   if (!(p > 0)) throw new Error('SYNTHETIC_ELEMENT_HAS_NO_RECORD:' + section + ':' + (el.e + 1));
   return sectionAt(lines, section).start + (p - 1) * aux.rows;
 }
@@ -76,7 +89,7 @@ function elementAt(lines, number) {
   return el;
 }
 function auxEdit(lines, edit) {
-  const aux = auxOf(edit.section);
+  const aux = auxOf(edit.section, lines);
   if (edit.kind === 'AUX_RECORD_FIELD') {
     const el = elementAt(lines, edit.element), row = recordStart(lines, edit.section, el) + edit.row, before = readField(lines[row], edit.field);
     writeField(lines, row, edit.field, edit.value);
@@ -122,9 +135,9 @@ function addControl(lines, aux, by) {
 }
 function renumberAux(lines, edit) {
   let changed = 0;
-  for (const [section, aux] of Object.entries(AUX)) {
-    let range;
-    try { range = sectionAt(lines, section); } catch { continue; }
+  for (const section of Object.keys(AUX)) {
+    let range, aux;
+    try { range = sectionAt(lines, section); aux = auxOf(section, lines); } catch { continue; }
     for (let r = range.start; r + aux.rows <= range.end; r += aux.rows) for (const [row, f] of aux.nodeFields) {
       const n = readField(lines[r + row], f);
       if (n && n >= edit.from) { writeField(lines, r + row, f, n + edit.add); changed++; }

@@ -5,7 +5,9 @@
  * unchanged. Only the engine's correspondence search (Method A/B propagation from every seed, about
  * 37 s on EF-05) is replaced, because the map already is that correspondence.
  * M2b-1 (note Rev 2.4): the Bends family is read exactly by element pointer (aux-records.js) and compared by aux-compare.js;
- * the engine and the shared parser are not changed. */
+ * the engine and the shared parser are not changed.
+ * M2b-2 (note Rev 2.5): reducers, flanges and allowables are read and compared the same way (version-keyed layouts);
+ * expansion joints, uniform loads, wind and offsets have no measured layout, so a file that has any is named, not compared. */
 import { intakeCiiWorkspaceDocument } from '../../../cii-workspace-intake.js';
 import { adaptCiiDocumentToTopologyGraph } from '../../../cii-workspace-topology-adapter.js';
 import { applyCiiNodeCustodyGates } from '../../../cii-workspace-node-custody.js';
@@ -18,7 +20,7 @@ import { augmentCiiEngineeringDeltasWithRestraintSlots } from '../../../cii-work
 import { augmentCiiEngineeringDeltasWithWriter1CSifFields } from '../../../cii-workspace-writer1c-sif-deltas.js';
 import { NODE_MAP_SCHEMA, STATUS, ELEMENT_STATUS, nodeCorrespondence, readCiiForMap } from './map.js';
 import { latin1Text } from './report-text.js';
-import { readAuxRecords } from './aux-records.js';
+import { readAuxRecords, presentUnmeasuredFamilies } from './aux-records.js';
 import { compareAuxFamily } from './aux-compare.js';
 export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
@@ -32,7 +34,9 @@ export const FAMILY = Object.freeze({
   PROCESS: 'Process', PIPE_SIZE: 'Pipe size and wall', WALL: 'Pipe size and wall', RESTRAINT: 'Restraints',
   WEIGHT_RIGID: 'Rigids', SIF_TEE: 'SIF & tees', NODE_NAME: 'Node names', GEOMETRY: 'Geometry' });
 export const FAMILY_ORDER = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'SIF & tees',
-  'Node names', 'Bends', 'Geometry', 'Not compared']);
+  'Node names', 'Bends', 'Reducers', 'Flanges', 'Allowables', 'Geometry', 'Not compared']);
+// The exact-record families of note 6.2 rows 7, 8 and 11 (aux-records.js key -> report family), in report order.
+const AUX_FAMILIES = Object.freeze([['BEND', 'Bends'], ['REDUCER', 'Reducers'], ['FLANGE', 'Flanges'], ['ALLOWABLE', 'Allowables']]);
 const RESTRAINT_RECORD_SET = 'Qualified restraint numeric record set';
 const RESTRAINT_PAIRING = 'Qualified restraint record pairing';
 // The restraint data rows of note 6.2 row 3 (the engine's other RESTRAINT rows are Writer plan state, not data).
@@ -44,7 +48,11 @@ const ENGINE_LIMIT_FAMILY = Object.freeze({ restraints: 'Restraints', sifTee: 'S
 const AUTHORITY = 'CIIFR_NODE_MAP';
 // The limits this report states with every download (note 6.4: "the limitations list").
 export const REPORT_LIMITS = Object.freeze([
-  'Families of note 6.2 rows 8-11 (reducers, flanges, expansion joints, displacements, forces, hangers, nozzles, equipment, allowables, uniform loads, wind, offsets) are not compared yet (M2b).',
+  'Displacements, forces, hangers, nozzles and equipment (note 6.2 rows 9-10) are not compared yet (M2b-3, M2b-4).',
+  'Expansion joints, uniform loads, wind and offsets are never compared: no public file has a record of them, so their layout is not measured. A file that has any is named under the limitations.',
+  'Reducers and allowables have a different record layout in v11 and v14; a v11 against v14 pair does not compare them (BLOCKED, named). Flanges are measured on v14 only.',
+  'Reducer, flange and allowables fields without a known name are compared as stored and labelled by row and field.',
+  'A reducer or flange on a reversed element is held: the far end changes with the direction. Allowables do not depend on the direction.',
   'Bend node fields (node 1-3) are compared as an offset from the TO node of their element: they are not element nodes, so the node map cannot translate them.',
   'A bend on a reversed element is held: the bend belongs to the TO end, so its fields do not line up.',
   'Bend type codes and angle codes (e.g. -2.0202) are compared as stored; their meaning is not mapped.',
@@ -315,12 +323,25 @@ export async function buildCompareReport(input, options = {}) {
       delta: '', sourceWitness: held ? (comp.evidence?.blockers || []).join(', ') : '', targetWitness: '' });
   }
 
-  // Bends (note 6.2 row 7, M2b-1): the record each mapped element points to, read exactly on both sides.
-  const bends = compareAuxFamily('BEND', 'Bends', map, readAuxRecords(latin1Text(source.bytes), 'BEND'),
-    readAuxRecords(latin1Text(target.bytes), 'BEND'), mapElementStatus);
-  for (const item of bends.items) {
-    bump('Bends', item.outcome, item.outcome !== OUTCOME.HELD); // a held bend is not a compared property (as Restraints)
-    if (item.outcome !== OUTCOME.SAME) rows.push(item);
+  // Bends, reducers, flanges, allowables (note 6.2 rows 7, 8, 11; M2b-1, M2b-2): the record each mapped element points
+  // to, read exactly on both sides.
+  const sourceText = latin1Text(source.bytes), targetText = latin1Text(target.bytes);
+  const auxBlocked = [];
+  for (const [kind, family] of AUX_FAMILIES) {
+    const result = compareAuxFamily(kind, family, map, readAuxRecords(sourceText, kind), readAuxRecords(targetText, kind), mapElementStatus);
+    for (const item of result.items) {
+      bump(family, item.outcome, item.outcome !== OUTCOME.HELD); // a held record is not a compared property (as Restraints)
+      if (item.outcome !== OUTCOME.SAME) rows.push(item);
+    }
+    if (result.blocked) auxBlocked.push(result.blocked);
+  }
+  // Families without a measured layout: a file that has any record of them is named, never "0 differences".
+  const unmeasured = new Map();
+  for (const [side, text] of [['SOURCE', sourceText], ['TARGET', targetText]]) {
+    for (const f of presentUnmeasuredFamilies(text)) {
+      const found = side + ' ' + f.section + ' (' + f.rows + ' rows, ' + f.pointers + ' element pointers, CONTROL ' + f.control + ')';
+      unmeasured.set(f.family, [...(unmeasured.get(f.family) || []), found]);
+    }
   }
 
   // Node position in the map frame (note 6.2 row 12; the engine's native basis starts every file at 0,0,0).
@@ -373,7 +394,11 @@ export async function buildCompareReport(input, options = {}) {
   const familyLimits = (deltas.limitations || []).filter((l) => ENGINE_LIMIT_FAMILY[l.family] && ['BLOCKED', 'LIMITED'].includes(l.comparisonState))
     .map((l) => ({ family: ENGINE_LIMIT_FAMILY[l.family], state: l.comparisonState, sourceState: l.sourceState, targetState: l.targetState,
       reason: l.reason || '' }));
-  if (bends.blocked) familyLimits.push(bends.blocked);
+  familyLimits.push(...auxBlocked);
+  for (const [family, found] of unmeasured) {
+    familyLimits.push({ family, state: 'NOT MEASURED', reason: 'CIIFR_AUX_LAYOUT_NOT_MEASURED ' + found.join('; ') });
+    counts[family] = { compared: 0, same: 0, changed: 0, onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 0 };
+  }
   for (const l of familyLimits) counts[l.family].notCompared = l.state + (l.reason ? ': ' + l.reason : '');
   return {
     schema: COMPARE_REPORT_SCHEMA,
@@ -382,10 +407,10 @@ export async function buildCompareReport(input, options = {}) {
     map: { schema: map.schema, createdAt: map.createdAt, source: map.source, target: map.target, settings: map.settings, counts: map.counts },
     engine: { schema: deltas.schema, comparedPropertyCount: deltas.summary?.comparedPropertyCount ?? null,
       correspondenceIdentity: correspondence.correspondenceIdentity },
-    // The engine's count plus the properties this report compares itself from the exact records (Bends);
-    // null (never a plausible-looking total) when the engine gives no count.
+    // The engine's count plus the properties this report compares itself from the exact records (bends, reducers,
+    // flanges, allowables); null (never a plausible-looking total) when the engine gives no count.
     comparedPropertyCount: Number.isFinite(deltas.summary?.comparedPropertyCount)
-      ? deltas.summary.comparedPropertyCount + counts.Bends.compared : null,
+      ? deltas.summary.comparedPropertyCount + AUX_FAMILIES.reduce((n, [, family]) => n + counts[family].compared, 0) : null,
     counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +
       (l.reason ? ': ' + l.reason : '') + ').'), ...REPORT_LIMITS],
   };

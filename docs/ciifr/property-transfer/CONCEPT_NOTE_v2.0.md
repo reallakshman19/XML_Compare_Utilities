@@ -1,8 +1,8 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.4** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.5** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is built with this revision.
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -274,10 +274,10 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 | 5 | SIF & tees | node / element | type code, SIF values per slot | yes: SIF_TEE, partial (raw code) |
 | 6 | Node names | node | NodeName text | yes: NODE_NAME |
 | 7 | Bends | element | radius, type, angle 1-3, node 1-3, miter points, fitting thickness, K-factor and the three trailing fields, as stored (§6.2.1) | yes (M2b-1): the BEND record reached through each mapped element's pointer, read exactly by `aux-records.js` (not the shared parser, §6.2.1) |
-| 8 | Reducers, flanges, expansion joints | element | per-record values | **gap G3** |
+| 8 | Reducers, flanges, expansion joints | element | per-record values | reducers and flanges: yes (M2b-2, §6.2.2); expansion joints: **never compared** (no public record, layout not measured): a file that has any is named |
 | 9 | Displacements, forces/moments | node | per vector/case | **gap G3** (EF-05 has none; other models do) |
 | 10 | Hangers, nozzles, equipment | node | per record | **gap G3**: hangers `PARSE_ERROR` on EF-05 (CONTROL/MISCEL_1 custody), so the family is blocked |
-| 11 | Allowables, uniform loads, wind, offsets | element | per record | **gap G3** |
+| 11 | Allowables, uniform loads, wind, offsets | element | per record | allowables: yes (M2b-2, §6.2.2); uniform loads, wind, offsets: **never compared** (no public record, layout not measured): a file that has any is named |
 | 12 | Geometry | node / element | node position, element length/vector | yes: GEOMETRY. Shown for information; never transferred |
 
 ### 6.2.1 BEND record layout (measured 4 Dec 2026, M2b-1)
@@ -322,6 +322,38 @@ same layout.
   section; and in the report `CIIFR_AUX_ELEMENT_ORDER_MISMATCH` when the
   reader and the map name a different FROM->TO. Any of them makes the family "not compared (BLOCKED: side code)".
 
+### 6.2.2 Reducer, flange and allowables layouts (measured 5 Dec 2026, M2b-2)
+- **Measured on** every public CII file in the repo that has these records: EF-05, BM2 and RMS-BLOW-1 (fixtures),
+  `Benchmark/CIICompare/SOURCE 3`, `TARGET 3-1`, `BM_CII_SOURCE`, `BM_CII_TARGET1` (v11), `Benchmark/S1.CII` and
+  `Benchmark/T.CII` (v14). No private model was read. The existing v14 table
+  (`cii-workspace-find-replace-v14-aux-authority.js`) gives the same pointer places, record sizes and CONTROL places.
+- **Pointer rows:** ELEMENTS block rows 12, 13 and 14 hold 6, 6 and 3 numbers in all 9 files.
+
+| Family | Pointer (block row, field; fields 1-based) | CONTROL count (row, field; 1-based) | v11 record | v14 record | Files with records |
+|---|---|---|---|---|---|
+| Reducer | row 14 field 1 | row 1 field 5 | 1 row of 5 | 2 rows of 5 | EF-05 3, BM2 9, RMS 1, SOURCE 3 / TARGET 3-1 1, T.CII 9 |
+| Flange | row 14 field 2 | row 1 field 6 | not measured (no v11 file has one) | 12 lines: 5, 6, 3 numbers, a name line (text, may be blank), 8 rows of 6 | T.CII 16 |
+| Allowables | row 13 field 4 | row 3 field 4 | 26 rows: 25 of 6, 1 of 3 | 28 rows: 25 of 6, 1 of 2, 2 of 6 | SOURCE 3 / TARGET 3-1 3, BM_CII 1, T.CII 8 |
+
+- **Custody, measured:** in every file, the CONTROL count equals the number of records, no pointer is shared or out of
+  range, and every record has exactly one element. The same fail-closed codes as BEND apply (`REDUCER_…`, `FLANGE_…`,
+  `ALLOWABLE_…`), plus `<KIND>_VERSION_NOT_MEASURED` when a file has records of a family on a version whose layout was not
+  measured (any version but 11 and 14; flanges on any version but 14). Bends are now also limited to v11 and v14.
+- **Blank lines in FLANGES:** of the 16 flange records in T.CII, 6 have a name and 10 a blank name line, so blank lines
+  count inside FLANGES (192 lines = 16 x 12); in every other section they are skipped as before.
+- **Field names:** reducer field 1 far-end OD, field 2 far-end wall, field 3 angle (the 3DC writer writes
+  [second diameter, 0, angle, 0, 0]; CAESAR's SOURCE 3 stores 8.1788 as the wall); flange line 4 is the name. Every other
+  field is compared as stored and labelled by row and field ("Allowables row 2 field 4"); their meaning is not mapped.
+- **Direction:** a reducer's far end and a flange's end change with the element direction, so they are held on a reversed
+  element (`AUX_RECORD_ON_REVERSED_ELEMENT`); allowables do not depend on the direction and are compared.
+- **Versions:** when SOURCE and TARGET use different layouts for a family (reducers and allowables, v11 against v14), the
+  family is BLOCKED (`CIIFR_AUX_LAYOUT_DIFFERS_BY_VERSION`), never compared field by field across layouts.
+- **Families without a measured layout:** expansion joints (EXPJT), uniform loads (UNIFORM), wind (WIND) and offsets (OFFSETS)
+  have no record in any of the 28 CII files in the repo. The Owner decided on 5 Dec 2026 not to guess their layout: a file
+  with any row in such a section, an element pointer to it (rows 12-13, as the v14 table places them) or a CONTROL count is
+  named in the report ("not compared (NOT MEASURED: `CIIFR_AUX_LAYOUT_NOT_MEASURED` side section …)"), never "0 differences".
+  A family is added when a public file with records exists.
+
 ### 6.3 Row outcome
 - `same` · `changed` (SOURCE -> TARGET values, and the numeric Δ) · `only in SOURCE` · `only in TARGET` · `not mapped` (the owner node or element has no pair).
 - Numbers compare as stored values (same units, §5.1), with the existing engine's absolute tolerance: 1e-9 for values
@@ -344,6 +376,8 @@ same layout.
   compared properties per bend). The report reads them itself (`aux-records.js`, `aux-compare.js`); the engine is not changed.
   The status line's "properties compared" is the engine's count plus these; when the engine gives no count the total is
   not shown as a number ("An unknown number of").
+- **Reducers, flanges, allowables (Revision 2.5, M2b-2):** compared the same way as bends (presence, then every field of
+  §6.2.2); only changed fields are listed, the others are counted. They add to "properties compared".
 - **How the report is computed (Revision 2.2, M2):** the map is handed to the existing engine as its correspondence
   (`report.js` `mapToCorrespondence`: one LOCKED node row per used map pair; one HIGH element row per mapped or reversed
   element, matched by record number and FROM->TO). The engine's own steps then run unchanged: node custody gates,
@@ -498,7 +532,7 @@ same layout.
     - every other file: the same elements and nodes.
   - Kept as a warning, not an error: an all-OD-0 file is still read; the warning tells the user why sizes are missing.
 - **G2** Same-place ambiguity at 7 mm: closed by rule (b), §5.3.
-- **G3** Families not compared: reducers, flanges, expansion joints, displacements, forces, hangers (blocked on EF-05), nozzles, equipment, allowables, uniform loads, wind, offsets. Bends: compared since M2b-1 (§6.2.1).
+- **G3** Families not compared: displacements, forces, hangers (blocked on EF-05), nozzles, equipment (M2b-3, M2b-4); expansion joints, uniform loads, wind and offsets are never compared (layout not measured, named when present). Bends: compared since M2b-1 (§6.2.1); reducers, flanges, allowables since M2b-2 (§6.2.2).
 - **G4** Process and rigid differences produce no transfer operation unless the review input selects them. The review input is to be built from the user's picks. The writers exist (Writer 1B writes rigid weight too).
 - **G5** Closed in review round 1: the rigid-weight writer is Writer 1B (`WEIGHT_RIGID | Rigid weight`); only the review input is missing (G4).
 - **G6** The Property Transfer tab's version gate (v14 only).
@@ -729,6 +763,11 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **2.5 (5 Dec 2026, M2b-2):** reducer, flange and allowables layouts measured (§6.2.2) and compared from exact records;
+  layouts keyed by CII version (v11, v14), other versions BLOCKED; flange name line kept (blank lines count in FLANGES);
+  reducers and flanges held on reversed elements; v11 against v14 layouts BLOCKED; expansion joints, uniform loads, wind
+  and offsets named when present, never compared (Owner, 5 Dec). Synthetic generator: REDUCERS, FLANGES, ALLOWBLS records
+  (version-aware record sizes).
 - **2.4 review round 1 (5 Dec 2026):** the reader now also refuses a record no element points to, a CONTROL bend count
   not equal to the records, a blank pointer and a short pointer row; a held bend is not counted as compared and keeps its
   record witness; a map change stops the running Worker job; the total is not shown as a number without the engine count.

@@ -130,7 +130,8 @@ test('self-pair EF-05: every bend compared (77 presences + 77 x 14 fields), 0 ro
   const { rep } = await report(EF05, EF05);
   assert.deepEqual(bendRows(rep), []);
   assert.deepEqual(rep.counts.Bends, { compared: 77 * 15, same: 77 * 15, changed: 0, onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 0 });
-  assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + 77 * 15);
+  // M2b-2: EF-05 also has 3 reducers (v11: presence + 5 fields each); no flanges, no allowables.
+  assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + 77 * 15 + 3 * 6);
 });
 // RMS-BLOW-1 element 25 (390->420) points to record 1: [0, 1, -2.0202, 419, 0, ...] (BEND-LAYOUT.md).
 const FIELDS = [[0, 0, 'Bend radius'], [0, 1, 'Bend type code'], [0, 2, 'Bend angle 1'], [0, 3, 'Bend node 1 (offset from TO)'],
