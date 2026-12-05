@@ -130,7 +130,8 @@ test('self-pair EF-05: every bend compared (77 presences + 77 x 14 fields), 0 ro
   const { rep } = await report(EF05, EF05);
   assert.deepEqual(bendRows(rep), []);
   assert.deepEqual(rep.counts.Bends, { compared: 77 * 15, same: 77 * 15, changed: 0, onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 0 });
-  assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + 77 * 15);
+  // M2b-2: EF-05 also has 3 reducers (v11: presence + 5 fields each); no flanges, no allowables.
+  assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + 77 * 15 + 3 * 6);
 });
 // RMS-BLOW-1 element 25 (390->420) points to record 1: [0, 1, -2.0202, 419, 0, ...] (BEND-LAYOUT.md).
 const FIELDS = [[0, 0, 'Bend radius'], [0, 1, 'Bend type code'], [0, 2, 'Bend angle 1'], [0, 3, 'Bend node 1 (offset from TO)'],
@@ -183,8 +184,9 @@ test('a bend on a reversed element is held, with the reason (the bend belongs to
   assert.deepEqual(bendRows(rep).map(row), [['Bend record (reversed element)', '390->420', OUTCOME.HELD, 'bend', 'bend', '']]);
   assert.match(bendRows(rep)[0].sourceWitness, /^AUX_RECORD_ON_REVERSED_ELEMENT .*; BEND record \d+, CII lines \d+-\d+$/);
   assert.equal(rep.counts.Bends.held, 1);
-  // A held bend is not a compared property (as in Restraints): 10 bends x 15 compared, all same.
-  assert.deepEqual([rep.counts.Bends.compared, rep.counts.Bends.same], [10 * 15, 10 * 15]);
+  // A held bend is not a compared property (as in Restraints): 10 bends x 15 compared, all same, plus the presence of the
+  // reversed one, which does not depend on the direction (M2b-2 review round 1).
+  assert.deepEqual([rep.counts.Bends.compared, rep.counts.Bends.same], [10 * 15 + 1, 10 * 15 + 1]);
 });
 test('a model renumbered with its bend nodes gives no bend row (node fields compare as an offset from TO)', async () => {
   const { text: target, manifest } = makeSyntheticPair(RMS, [{ kind: 'RENUMBER', from: 400, add: 10000, aux: true }]);

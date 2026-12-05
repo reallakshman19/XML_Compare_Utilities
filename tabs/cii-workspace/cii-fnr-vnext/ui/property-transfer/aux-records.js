@@ -1,37 +1,81 @@
-/* CIIFR Compare & Transfer, step M2b-1: exact reader of the auxiliary records an element points to.
- * Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.4, §6.2 row 7 and §6.2.1 (the measured BEND layout). Read only.
+/* CIIFR Compare & Transfer, steps M2b-1 and M2b-2: exact reader of the auxiliary records an element points to.
+ * Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.5, §6.2 rows 7, 8 and 11, §6.2.1 (BEND) and §6.2.2 (reducers, flanges,
+ * allowables). Read only.
  *
- * Layout (measured on EF-05, BM2, RMS-BLOW-1 and three CAESAR-written files; never guessed):
- * - ELEMENTS are fixed 15-row blocks; block rows 12-14 hold the pointers (as tabs/cii-workspace/cii-workspace-auxiliary.js
- *   reads them). The BEND pointer is block row 12, field 0.
- * - A pointer is the 1-based index of a fixed-size record block in its section (BEND: 3 rows), 0 = none. Record order is
- *   not element order in CAESAR-written files, so records are always reached through the pointer.
+ * Layout (measured on the public files in the repo; never guessed):
+ * - ELEMENTS are fixed 15-row blocks; block rows 12-14 hold the pointers (6, 6 and 3 numbers in every measured file, as
+ *   tabs/cii-workspace/cii-workspace-auxiliary.js reads them).
+ * - A pointer is the 1-based index of a fixed-size record block in its section, 0 = none. Record order is not element
+ *   order in CAESAR-written files, so records are always reached through the pointer.
+ * - The record size depends on the CII version (reducers: 1 row in v11, 2 in v14; allowables: 26 rows in v11, 28 in v14),
+ *   so each family lists the versions it was measured on. A family with records on a version not listed is BLOCKED.
+ * - A flange record (v14) has a name line, which may be blank; blank lines therefore count inside FLANGES.
  * Fail-closed: any custody conflict (row count, CONTROL count, pointer unreadable, out of range or shared, a record no element
- * points to, an unreadable row) makes the whole family
- * BLOCKED with a code; nothing is read in part. The shared parser (parser/sections/bends.js) is not used: it reads one
- * bend per row and takes the radius for an element index (note §6.2.1).
- * Input: CII text (one char per byte, latin1). Output: { kind, state: 'READ' | 'BLOCKED', code, conflicts,
+ * points to, an unreadable row, a version not measured) makes the whole family BLOCKED with a code; nothing is read in part.
+ * The shared parser (parser/sections/*.js) is not used (note §6.2.1).
+ * Input: CII text (one char per byte, latin1). Output: { kind, state: 'READ' | 'BLOCKED', code, conflicts, version,
  * elements: [{ number, from, to, pointer }], recordCount, byElement: Map(element number -> record) }. */
 import { decodeCiiNumericRow } from '../../../../../parser/fixed-field.js';
 
 const ELEMENT_BLOCK_ROWS = 15;
+const POINTER_ROW_LENGTH = Object.freeze({ 12: 6, 13: 6, 14: 3 }); // measured in all 9 public files
+const TEXT = 'text';                                                // a row shape: one text line (may be blank)
 const field = (name, label, row, column, kind = 'value') => Object.freeze({ name, label, row, column, kind });
+const repeat = (n, shape) => Array.from({ length: n }, () => shape);
+
+/** Field list of a record shape: the named fields where known, the others "<noun> row r field f" (1-based). */
+function fieldsFor(noun, shape, named = []) {
+  const byPlace = new Map(named.map((f) => [f.row + ':' + f.column, f]));
+  const out = [];
+  shape.forEach((n, r) => {
+    if (n === TEXT) { out.push(byPlace.get(r + ':0') || field('r' + (r + 1), noun + ' row ' + (r + 1) + ' text', r, 0, TEXT)); return; }
+    for (let c = 0; c < n; c += 1) out.push(byPlace.get(r + ':' + c) || field('r' + (r + 1) + 'f' + (c + 1), noun + ' row ' + (r + 1) + ' field ' + (c + 1), r, c));
+  });
+  return Object.freeze(out);
+}
+function family(spec) {
+  const versions = {};
+  for (const [v, shape] of Object.entries(spec.versions)) {
+    versions[v] = Object.freeze({ rowShape: Object.freeze(shape), fields: fieldsFor(spec.noun, shape, spec.named || []) });
+  }
+  return Object.freeze({ ...spec, versions: Object.freeze(versions) });
+}
+
+const BEND_FIELDS = [
+  // Names as the 3DC CII writer stores them (inputxml_to_cii2019.py BendAux); the last three are written as 0 there.
+  field('radius', 'Bend radius', 0, 0), field('type', 'Bend type code', 0, 1),
+  field('angle1', 'Bend angle 1', 0, 2), field('node1', 'Bend node 1', 0, 3, 'node'),
+  field('angle2', 'Bend angle 2', 0, 4), field('node2', 'Bend node 2', 0, 5, 'node'),
+  field('angle3', 'Bend angle 3', 1, 0), field('node3', 'Bend node 3', 1, 1, 'node'),
+  field('numMiter', 'Bend miter points', 1, 2), field('fittingThickness', 'Bend fitting thickness', 1, 3),
+  field('kFactor', 'Bend K-factor', 1, 4), field('r2f6', 'Bend row 2 field 6', 1, 5),
+  field('r3f1', 'Bend row 3 field 1', 2, 0), field('r3f2', 'Bend row 3 field 2', 2, 1),
+];
+// The 3DC writer writes [second diameter, 0, angle, 0, 0]; CAESAR (SOURCE 3) stores the far-end wall in field 2.
+const REDUCER_FIELDS = [field('od2', 'Reducer far-end OD', 0, 0), field('wall2', 'Reducer far-end wall', 0, 1),
+  field('angle', 'Reducer angle', 0, 2)];
+
+/** Families compared from exact records. pointerRow/pointerField: ELEMENTS block row and 0-based field; controlRow/
+ * controlField: the CONTROL row (0-based) and field holding the record count; versions: rows per record and numbers per row. */
 export const AUX_LAYOUT = Object.freeze({
-  BEND: Object.freeze({
-    section: 'BEND', noun: 'Bend', rowShape: Object.freeze([6, 6, 2]), pointerRow: 12, pointerField: 0, pointerRowLength: 6,
-    controlRow: 1, controlField: 0, // CONTROL row 2, field 1 = number of BEND records (measured in all 7 files)
-    // Names as the 3DC CII writer stores them (inputxml_to_cii2019.py BendAux); the last three are written as 0 there.
-    fields: Object.freeze([
-      field('radius', 'Bend radius', 0, 0), field('type', 'Bend type code', 0, 1),
-      field('angle1', 'Bend angle 1', 0, 2), field('node1', 'Bend node 1', 0, 3, 'node'),
-      field('angle2', 'Bend angle 2', 0, 4), field('node2', 'Bend node 2', 0, 5, 'node'),
-      field('angle3', 'Bend angle 3', 1, 0), field('node3', 'Bend node 3', 1, 1, 'node'),
-      field('numMiter', 'Bend miter points', 1, 2), field('fittingThickness', 'Bend fitting thickness', 1, 3),
-      field('kFactor', 'Bend K-factor', 1, 4), field('r2f6', 'Bend row 2 field 6', 1, 5),
-      field('r3f1', 'Bend row 3 field 1', 2, 0), field('r3f2', 'Bend row 3 field 2', 2, 1),
-    ]),
-  }),
+  BEND: family({ section: 'BEND', noun: 'Bend', family: 'Bends', pointerRow: 12, pointerField: 0, controlRow: 1, controlField: 0,
+    versions: { 11: [6, 6, 2], 14: [6, 6, 2] }, named: BEND_FIELDS }),
+  REDUCER: family({ section: 'REDUCERS', noun: 'Reducer', family: 'Reducers', pointerRow: 14, pointerField: 0, controlRow: 0, controlField: 4,
+    versions: { 11: [5], 14: [5, 5] }, named: REDUCER_FIELDS }),
+  FLANGE: family({ section: 'FLANGES', noun: 'Flange', family: 'Flanges', pointerRow: 14, pointerField: 1, controlRow: 0, controlField: 5,
+    keepBlankRows: true, versions: { 14: [5, 6, 3, TEXT, ...repeat(8, 6)] }, named: [field('name', 'Flange name', 3, 0, TEXT)] }),
+  ALLOWABLE: family({ section: 'ALLOWBLS', noun: 'Allowables', family: 'Allowables', pointerRow: 13, pointerField: 3, controlRow: 2, controlField: 3,
+    versions: { 11: [...repeat(25, 6), 3], 14: [...repeat(25, 6), 2, 6, 6] } }),
 });
+
+/** Families with no record in any public file: their layout is not measured, so their presence is reported, never compared.
+ * Pointer and CONTROL places as tabs/cii-workspace/cii-workspace-find-replace-v14-aux-authority.js lists them. */
+export const UNMEASURED_FAMILIES = Object.freeze([
+  Object.freeze({ section: 'EXPJT', family: 'Expansion joints', pointerRow: 12, pointerField: 2, controlRow: 1, controlField: 2 }),
+  Object.freeze({ section: 'UNIFORM', family: 'Uniform loads', pointerRow: 13, pointerField: 0, controlRow: 2, controlField: 0 }),
+  Object.freeze({ section: 'WIND', family: 'Wind', pointerRow: 13, pointerField: 1, controlRow: 2, controlField: 1 }),
+  Object.freeze({ section: 'OFFSETS', family: 'Offsets', pointerRow: 13, pointerField: 2, controlRow: 2, controlField: 2 }),
+]);
 
 /** Every line of the text with its 1-based line number and character (= byte, latin1) range. */
 function indexLines(text) {
@@ -40,16 +84,32 @@ function indexLines(text) {
   out.push({ text: text.slice(start), line: out.length + 1, start, end: text.length });
   return out;
 }
-/** The non-empty data rows of section `name` (as the engine's sectionRows reads them). */
-function sectionRows(lines, name) {
+/** The data rows of section `name` (non-empty rows, as the engine's sectionRows reads them; all rows with keepBlank). */
+function sectionRows(lines, name, keepBlank = false) {
   const marker = new RegExp('^\\s*#\\$\\s*' + name.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '\\s*$', 'i');
   const at = lines.findIndex((l) => marker.test(l.text));
   if (at < 0) return [];
   const rows = [];
-  for (let i = at + 1; i < lines.length && !/^\s*#\$/.test(lines[i].text); i += 1) if (lines[i].text.trim()) rows.push(lines[i]);
+  for (let i = at + 1; i < lines.length && !/^\s*#\$/.test(lines[i].text); i += 1) if (keepBlank || lines[i].text.trim()) rows.push(lines[i]);
+  // A section that ends the file may be followed by the last (empty) line of the text; it is not a row.
+  if (keepBlank) while (rows.length && !rows[rows.length - 1].text.trim() && rows[rows.length - 1].end === lines[lines.length - 1].end) rows.pop();
+  // Every record has number rows, so a section of blank lines only holds no record (review round 1: a stray blank line in an
+  // empty FLANGES section is not a flange record; inside a section with records it still breaks the row count).
+  if (keepBlank && rows.every((r) => !r.text.trim())) return [];
   return rows;
 }
 const conflict = (list, code, details = {}) => list.push(Object.freeze({ code, ...details }));
+/** CONTROL row `row`, field `f`, or NaN when it cannot be read. */
+function controlValue(lines, row, f) {
+  const value = decodeCiiNumericRow(sectionRows(lines, 'CONTROL')[row]?.text)?.[f];
+  return typeof value === 'number' ? value : NaN;
+}
+/** The CII version (VERSION row 1, field 2: 11.0000 or 14.0000), or null. */
+export function ciiVersion(text) {
+  const lines = indexLines(String(text ?? ''));
+  const v = decodeCiiNumericRow(sectionRows(lines, 'VERSION')[0]?.text)?.[1];
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null;
+}
 
 /** Element blocks: FROM, TO and the pointer of this family, numbered from 1 in file order (the map's element numbers). */
 function elementBlocks(lines, layout, prefix, conflicts) {
@@ -60,8 +120,8 @@ function elementBlocks(lines, layout, prefix, conflicts) {
     const number = o / ELEMENT_BLOCK_ROWS + 1;
     const head = decodeCiiNumericRow(rows[o].text);
     const pointers = decodeCiiNumericRow(rows[o + layout.pointerRow].text);
-    // The pointer row is 6 numbers in every measured file; a blank field decodes to null, which is not "no record" (0).
-    const raw = pointers?.length === layout.pointerRowLength ? pointers[layout.pointerField] : null;
+    // A blank field decodes to null, which is not "no record" (0); a pointer row of another length is unreadable.
+    const raw = pointers?.length === POINTER_ROW_LENGTH[layout.pointerRow] ? pointers[layout.pointerField] : null;
     const pointer = typeof raw === 'number' ? raw : NaN;
     if (!head || !Number.isFinite(head[0]) || !Number.isFinite(head[1])) { conflict(conflicts, 'AUX_ELEMENT_HEADER_UNREADABLE', { element: number }); continue; }
     if (!Number.isSafeInteger(pointer) || pointer < 0) conflict(conflicts, prefix + '_POINTER_UNREADABLE', { element: number });
@@ -71,10 +131,16 @@ function elementBlocks(lines, layout, prefix, conflicts) {
   return out;
 }
 
-/** The decoded numbers of one record, or null when a row is not the measured shape. */
+/** The values of one record (numbers, and the trimmed text of a text row), or null when a row is not the measured shape. */
 function decodeRecord(rows, shape) {
   const values = [];
   for (let r = 0; r < shape.length; r += 1) {
+    if (shape[r] === TEXT) {
+      // A text row holds any text, or nothing: a name such as "150" is a valid name (review round 1). A record out of place is
+      // caught by the number rows around the text row (exact counts per row) and by the section row count.
+      values.push(rows[r].text.trim());
+      continue;
+    }
     const row = decodeCiiNumericRow(rows[r].text);
     if (!row || row.length !== shape[r] || !row.every(Number.isFinite)) return null;
     values.push(...row);
@@ -82,11 +148,11 @@ function decodeRecord(rows, shape) {
   return values;
 }
 
-function bindRecords(blocks, rows, layout, prefix, conflicts, controlCount) {
-  const size = layout.rowShape.length; const byElement = new Map(); const owner = new Map();
+function bindRecords(blocks, rows, layout, shape, prefix, conflicts, controlCount) {
+  const size = shape.length; const byElement = new Map(); const owner = new Map();
   const recordCount = Math.floor(rows.length / size);
   if (rows.length % size) conflict(conflicts, prefix + '_SECTION_ROW_COUNT_NOT_MULTIPLE_OF_' + size, { rowCount: rows.length });
-  // Custody measured in all 7 files (note §6.2.1): CONTROL count = record count, and every record has exactly one element.
+  // Custody measured in every public file (note §6.2.1, §6.2.2): CONTROL count = record count, every record has one element.
   if (!Number.isSafeInteger(controlCount) || controlCount < 0) conflict(conflicts, prefix + '_CONTROL_COUNT_UNREADABLE');
   else if (controlCount !== rows.length / size) conflict(conflicts, prefix + '_CONTROL_COUNT_MISMATCH', { controlCount, rowCount: rows.length });
   for (const block of blocks) {
@@ -96,7 +162,7 @@ function bindRecords(blocks, rows, layout, prefix, conflicts, controlCount) {
     if (owner.has(p)) { conflict(conflicts, prefix + '_POINTER_SHARED', { pointer: p, elements: [owner.get(p), block.number] }); continue; }
     owner.set(p, block.number);
     const span = rows.slice((p - 1) * size, p * size);
-    const values = decodeRecord(span, layout.rowShape);
+    const values = decodeRecord(span, shape);
     if (!values) { conflict(conflicts, prefix + '_RECORD_UNREADABLE', { element: block.number, pointer: p }); continue; }
     byElement.set(block.number, Object.freeze({ element: block.number, from: block.from, to: block.to, pointer: p,
       values: Object.freeze(values), rows: Object.freeze(span.map((r) => r.text)),
@@ -107,12 +173,6 @@ function bindRecords(blocks, rows, layout, prefix, conflicts, controlCount) {
   if (unreferenced.length) conflict(conflicts, prefix + '_RECORD_UNREFERENCED', { records: unreferenced.slice(0, 10), count: unreferenced.length });
   return { byElement, recordCount };
 }
-/** CONTROL row `controlRow`, field `controlField`: the record count of the family, or NaN when it cannot be read. */
-function controlCount(lines, layout) {
-  const row = decodeCiiNumericRow(sectionRows(lines, 'CONTROL')[layout.controlRow]?.text);
-  const value = row?.[layout.controlField];
-  return typeof value === 'number' ? value : NaN;
-}
 
 /** Read every record of family `kind` (a key of AUX_LAYOUT) that an element points to. */
 export function readAuxRecords(text, kind) {
@@ -120,11 +180,39 @@ export function readAuxRecords(text, kind) {
   if (!layout) throw new Error('CIIFR_AUX_KIND_UNKNOWN:' + kind);
   const lines = indexLines(String(text ?? ''));
   const conflicts = [];
+  const version = ciiVersion(text);
   const blocks = elementBlocks(lines, layout, kind, conflicts);
-  const { byElement, recordCount } = bindRecords(blocks, sectionRows(lines, layout.section), layout, kind, conflicts,
-    controlCount(lines, layout));
+  const rows = sectionRows(lines, layout.section, Boolean(layout.keepBlankRows));
+  const controlCount = controlValue(lines, layout.controlRow, layout.controlField);
+  const measured = layout.versions[String(version)];
+  let bound = { byElement: new Map(), recordCount: 0 };
+  if (measured) bound = bindRecords(blocks, rows, layout, measured.rowShape, kind, conflicts, controlCount);
+  else if (rows.length || blocks.some((b) => b.pointer) || controlCount !== 0) {
+    // Records exist on a version this family was not measured on: never read them with another version's layout.
+    conflict(conflicts, kind + '_VERSION_NOT_MEASURED', { version, measured: Object.keys(layout.versions) });
+  }
   const blocked = conflicts.length > 0;
   return Object.freeze({ kind, state: blocked ? 'BLOCKED' : 'READ', code: blocked ? conflicts[0].code : null,
-    conflicts: Object.freeze(conflicts), elements: Object.freeze(blocks), recordCount,
-    byElement: blocked ? new Map() : byElement });
+    conflicts: Object.freeze(conflicts), version, fields: measured?.fields || Object.freeze([]), elements: Object.freeze(blocks),
+    recordCount: bound.recordCount, byElement: blocked ? new Map() : bound.byElement });
+}
+
+/** The families of UNMEASURED_FAMILIES that this file has any record of (section rows, an element pointer, a pointer that cannot
+ * be read, or a CONTROL count other than 0), each with what was found. Read only; nothing of them is compared.
+ * Only a clear 0 in a pointer row of the measured length means "none" (review round 1: a blank, short or unreadable pointer row
+ * cannot show that the element has no such record, so it names the family). */
+export function presentUnmeasuredFamilies(text) {
+  const lines = indexLines(String(text ?? ''));
+  const elements = sectionRows(lines, 'ELEMENTS');
+  return UNMEASURED_FAMILIES.map((f) => {
+    let pointers = 0, unreadable = 0;
+    for (let o = 0; o + ELEMENT_BLOCK_ROWS <= elements.length; o += ELEMENT_BLOCK_ROWS) {
+      const row = decodeCiiNumericRow(elements[o + f.pointerRow]?.text);
+      const v = row?.length === POINTER_ROW_LENGTH[f.pointerRow] ? row[f.pointerField] : null;
+      if (typeof v !== 'number' || !Number.isFinite(v)) unreadable += 1;
+      else if (v !== 0) pointers += 1;
+    }
+    const rows = sectionRows(lines, f.section).length, control = controlValue(lines, f.controlRow, f.controlField);
+    return { ...f, rows, pointers, unreadable, control };
+  }).filter((f) => f.rows || f.pointers || f.unreadable || f.control !== 0);
 }
