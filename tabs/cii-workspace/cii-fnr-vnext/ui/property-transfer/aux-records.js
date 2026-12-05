@@ -1,6 +1,6 @@
-/* CIIFR Compare & Transfer, steps M2b-1 and M2b-2: exact reader of the auxiliary records an element points to.
- * Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.5, §6.2 rows 7, 8 and 11, §6.2.1 (BEND) and §6.2.2 (reducers, flanges,
- * allowables). Read only.
+/* CIIFR Compare & Transfer, steps M2b-1 to M2b-3: exact reader of the auxiliary records an element points to.
+ * Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.6, §6.2 rows 7-9 and 11, §6.2.1 (BEND), §6.2.2 (reducers, flanges,
+ * allowables) and §6.2.3 (displacements, forces: node vector records). Read only.
  *
  * Layout (measured on the public files in the repo; never guessed):
  * - ELEMENTS are fixed 15-row blocks; block rows 12-14 hold the pointers (6, 6 and 3 numbers in every measured file, as
@@ -51,6 +51,11 @@ const BEND_FIELDS = [
   field('kFactor', 'Bend K-factor', 1, 4), field('r2f6', 'Bend row 2 field 6', 1, 5),
   field('r3f1', 'Bend row 3 field 1', 2, 0), field('r3f2', 'Bend row 3 field 2', 2, 1),
 ];
+// Displacement and force records (note §6.2.3, measured on SOURCE 3, TARGET 3-1 and T.CII, the same in v11 and v14):
+// 2 node slots, each a node line (1 number) and 9 vector lines of 6 numbers = 20 lines.
+export const VECTOR_SLOT_ROWS = 10, VECTOR_COUNT = 9, VECTOR_COMPONENTS = 6;
+const VECTOR_SHAPE = Object.freeze([1, ...repeat(VECTOR_COUNT, VECTOR_COMPONENTS), 1, ...repeat(VECTOR_COUNT, VECTOR_COMPONENTS)]);
+const SLOT_VALUES = 1 + VECTOR_COUNT * VECTOR_COMPONENTS;   // flat values per slot: node + 54
 // The 3DC writer writes [second diameter, 0, angle, 0, 0]; CAESAR (SOURCE 3) stores the far-end wall in field 2.
 const REDUCER_FIELDS = [field('od2', 'Reducer far-end OD', 0, 0), field('wall2', 'Reducer far-end wall', 0, 1),
   field('angle', 'Reducer angle', 0, 2)];
@@ -66,6 +71,10 @@ export const AUX_LAYOUT = Object.freeze({
     keepBlankRows: true, versions: { 14: [5, 6, 3, TEXT, ...repeat(8, 6)] }, named: [field('name', 'Flange name', 3, 0, TEXT)] }),
   ALLOWABLE: family({ section: 'ALLOWBLS', noun: 'Allowables', family: 'Allowables', pointerRow: 13, pointerField: 3, controlRow: 2, controlField: 3,
     versions: { 11: [...repeat(25, 6), 3], 14: [...repeat(25, 6), 2, 6, 6] } }),
+  DISPLMNT: family({ section: 'DISPLMNT', noun: 'Displacement', family: 'Displacements', pointerRow: 12, pointerField: 4, controlRow: 1,
+    controlField: 4, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2 }),
+  FORCMNT: family({ section: 'FORCMNT', noun: 'Force', family: 'Forces', pointerRow: 12, pointerField: 5, controlRow: 1,
+    controlField: 5, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2 }),
 });
 
 /** Families with no record in any public file: their layout is not measured, so their presence is reported, never compared.
@@ -163,9 +172,12 @@ function bindRecords(blocks, rows, layout, shape, prefix, conflicts, controlCoun
     owner.set(p, block.number);
     const span = rows.slice((p - 1) * size, p * size);
     const values = decodeRecord(span, shape);
-    if (!values) { conflict(conflicts, prefix + '_RECORD_UNREADABLE', { element: block.number, pointer: p }); continue; }
+    // A node line holds a node number: a whole number >= 0 (0 = slot not used).
+    const nodesOk = !layout.nodeSlots || Array.from({ length: layout.nodeSlots }, (_, k) => values?.[k * SLOT_VALUES])
+      .every((n) => Number.isSafeInteger(n) && n >= 0);
+    if (!values || !nodesOk) { conflict(conflicts, prefix + '_RECORD_UNREADABLE', { element: block.number, pointer: p }); continue; }
     byElement.set(block.number, Object.freeze({ element: block.number, from: block.from, to: block.to, pointer: p,
-      values: Object.freeze(values), rows: Object.freeze(span.map((r) => r.text)),
+      values: Object.freeze(values), rows: Object.freeze(span.map((r) => r.text)), rowLines: Object.freeze(span.map((r) => r.line)),
       lines: Object.freeze([span[0].line, span[size - 1].line]), byteRange: Object.freeze([span[0].start, span[size - 1].end]) }));
   }
   const unreferenced = [];
@@ -215,4 +227,22 @@ export function presentUnmeasuredFamilies(text) {
     const rows = sectionRows(lines, f.section).length, control = controlValue(lines, f.controlRow, f.controlField);
     return { ...f, rows, pointers, unreadable, control };
   }).filter((f) => f.rows || f.pointers || f.unreadable || f.control !== 0);
+}
+
+/** The used node slots of a displacement or force read (readAuxRecords with DISPLMNT or FORCMNT), by node:
+ * Map(node text -> [{ node, element, from, to, pointer, slot (1-based), values (9 x 6, vector by vector), lines }]).
+ * A slot with node 0 is not used. Nothing is merged: two records at one node stay two entries (note §6.2.3). */
+export function nodeVectorRecords(read) {
+  const out = new Map();
+  for (const record of read.byElement.values()) {
+    for (let k = 0; k < AUX_LAYOUT[read.kind].nodeSlots; k += 1) {
+      const node = record.values[k * SLOT_VALUES];
+      if (!node) continue;
+      const first = record.rowLines[k * VECTOR_SLOT_ROWS], last = record.rowLines[k * VECTOR_SLOT_ROWS + VECTOR_SLOT_ROWS - 1];
+      const entry = Object.freeze({ node: String(node), element: record.element, from: record.from, to: record.to, pointer: record.pointer,
+        slot: k + 1, values: Object.freeze(record.values.slice(k * SLOT_VALUES + 1, (k + 1) * SLOT_VALUES)), lines: Object.freeze([first, last]) });
+      out.set(entry.node, [...(out.get(entry.node) || []), entry]);
+    }
+  }
+  return out;
 }

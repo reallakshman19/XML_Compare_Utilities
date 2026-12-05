@@ -7,7 +7,9 @@
  * M2b-1 (note Rev 2.4): the Bends family is read exactly by element pointer (aux-records.js) and compared by aux-compare.js;
  * the engine and the shared parser are not changed.
  * M2b-2 (note Rev 2.5): reducers, flanges and allowables are read and compared the same way (version-keyed layouts);
- * expansion joints, uniform loads, wind and offsets have no measured layout, so a file that has any is named, not compared. */
+ * expansion joints, uniform loads, wind and offsets have no measured layout, so a file that has any is named, not compared.
+ * M2b-3 (note Rev 2.6): displacements and forces are read exactly (node vector records) and compared per mapped node by
+ * vector-compare.js. */
 import { intakeCiiWorkspaceDocument } from '../../../cii-workspace-intake.js';
 import { adaptCiiDocumentToTopologyGraph } from '../../../cii-workspace-topology-adapter.js';
 import { applyCiiNodeCustodyGates } from '../../../cii-workspace-node-custody.js';
@@ -22,6 +24,7 @@ import { NODE_MAP_SCHEMA, STATUS, ELEMENT_STATUS, nodeCorrespondence, readCiiFor
 import { latin1Text } from './report-text.js';
 import { readAuxRecords, presentUnmeasuredFamilies } from './aux-records.js';
 import { compareAuxFamily } from './aux-compare.js';
+import { compareNodeVectors } from './vector-compare.js';
 export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
 export const COMPARE_REPORT_SCHEMA = 'CIIFR.CompareReport.v1';
@@ -34,9 +37,11 @@ export const FAMILY = Object.freeze({
   PROCESS: 'Process', PIPE_SIZE: 'Pipe size and wall', WALL: 'Pipe size and wall', RESTRAINT: 'Restraints',
   WEIGHT_RIGID: 'Rigids', SIF_TEE: 'SIF & tees', NODE_NAME: 'Node names', GEOMETRY: 'Geometry' });
 export const FAMILY_ORDER = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'SIF & tees',
-  'Node names', 'Bends', 'Reducers', 'Flanges', 'Allowables', 'Geometry', 'Not compared']);
+  'Node names', 'Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Geometry', 'Not compared']);
 // The exact-record families of note 6.2 rows 7, 8 and 11 (aux-records.js key -> report family), in report order.
 const AUX_FAMILIES = Object.freeze([['BEND', 'Bends'], ['REDUCER', 'Reducers'], ['FLANGE', 'Flanges'], ['ALLOWABLE', 'Allowables']]);
+// The node vector families of note 6.2 row 9 (M2b-3): node-owned, compared per mapped node.
+const VECTOR_FAMILIES = Object.freeze([['DISPLMNT', 'Displacements'], ['FORCMNT', 'Forces']]);
 const RESTRAINT_RECORD_SET = 'Qualified restraint numeric record set';
 const RESTRAINT_PAIRING = 'Qualified restraint record pairing';
 // The restraint data rows of note 6.2 row 3 (the engine's other RESTRAINT rows are Writer plan state, not data).
@@ -48,7 +53,9 @@ const ENGINE_LIMIT_FAMILY = Object.freeze({ restraints: 'Restraints', sifTee: 'S
 const AUTHORITY = 'CIIFR_NODE_MAP';
 // The limits this report states with every download (note 6.4: "the limitations list").
 export const REPORT_LIMITS = Object.freeze([
-  'Displacements, forces, hangers, nozzles and equipment (note 6.2 rows 9-10) are not compared yet (M2b-3, M2b-4).',
+  'Hangers, nozzles and equipment (note 6.2 row 10) are not compared yet (M2b-4).',
+  'Displacements and forces are compared per mapped node, vector by vector (9 vectors of 6 values), as stored; 9999.99 is shown as "not set" and differs from 0. A node with more than one displacement or force record on one side is held: records are never paired by order.',
+  'Displacement values are named DX, DY, DZ, RX, RY, RZ (as the 3DC writer stores them); force values are labelled by position (value 1-6), because no writer confirms their order. The second node slot of a record, never filled in a public file, is compared like the first.',
   'Expansion joints, uniform loads, wind and offsets are never compared: no public file has a record of them, so their layout is not measured. A file that has any is named under the limitations.',
   'Reducers and allowables have a different record layout in v11 and v14; a v11 against v14 pair does not compare them (BLOCKED, named). Flanges are measured on v14 only.',
   'Reducer, flange and allowables fields without a known name are compared as stored and labelled by row and field.',
@@ -335,6 +342,18 @@ export async function buildCompareReport(input, options = {}) {
     }
     if (result.blocked) auxBlocked.push(result.blocked);
   }
+  // Displacements and forces (note 6.2 row 9; M2b-3): node-owned records, compared per node pair of the map.
+  const nodePairs = nodeCorrespondence(map);
+  const nodeStatus = (sourceNode) => nodeMapStatus(nodeRowBySource.get(String(sourceNode)));
+  for (const [kind, family] of VECTOR_FAMILIES) {
+    const result = compareNodeVectors(kind, family, nodePairs, readAuxRecords(sourceText, kind), readAuxRecords(targetText, kind), nodeStatus);
+    for (const item of result.items) {
+      // Held and not-mapped records are named, not compared properties.
+      bump(family, item.outcome, item.outcome !== OUTCOME.HELD && item.outcome !== OUTCOME.NOT_MAPPED);
+      if (item.outcome !== OUTCOME.SAME) rows.push(item);
+    }
+    if (result.blocked) auxBlocked.push(result.blocked);
+  }
   // Families without a measured layout: a file that has any record of them is named, never "0 differences".
   const unmeasured = new Map();
   for (const [side, text] of [['SOURCE', sourceText], ['TARGET', targetText]]) {
@@ -411,7 +430,7 @@ export async function buildCompareReport(input, options = {}) {
     // The engine's count plus the properties this report compares itself from the exact records (bends, reducers,
     // flanges, allowables); null (never a plausible-looking total) when the engine gives no count.
     comparedPropertyCount: Number.isFinite(deltas.summary?.comparedPropertyCount)
-      ? deltas.summary.comparedPropertyCount + AUX_FAMILIES.reduce((n, [, family]) => n + counts[family].compared, 0) : null,
+      ? deltas.summary.comparedPropertyCount + [...AUX_FAMILIES, ...VECTOR_FAMILIES].reduce((n, [, family]) => n + counts[family].compared, 0) : null,
     counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +
       (l.reason ? ': ' + l.reason : '') + ').'), ...REPORT_LIMITS],
   };

@@ -1,8 +1,8 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.5** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.6** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is built with this revision.
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -275,7 +275,7 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 | 6 | Node names | node | NodeName text | yes: NODE_NAME |
 | 7 | Bends | element | radius, type, angle 1-3, node 1-3, miter points, fitting thickness, K-factor and the three trailing fields, as stored (§6.2.1) | yes (M2b-1): the BEND record reached through each mapped element's pointer, read exactly by `aux-records.js` (not the shared parser, §6.2.1) |
 | 8 | Reducers, flanges, expansion joints | element | per-record values | reducers and flanges: yes (M2b-2, §6.2.2); expansion joints: **never compared** (no public record, layout not measured): a file that has any is named |
-| 9 | Displacements, forces/moments | node | per vector/case | **gap G3** (EF-05 has none; other models do) |
+| 9 | Displacements, forces/moments | node | per vector (9 vectors of 6 values) | compared from exact records since Revision 2.6 (§6.2.3); EF-05, BM2, RMS have none |
 | 10 | Hangers, nozzles, equipment | node | per record | **gap G3**: hangers `PARSE_ERROR` on EF-05 (CONTROL/MISCEL_1 custody), so the family is blocked |
 | 11 | Allowables, uniform loads, wind, offsets | element | per record | allowables: yes (M2b-2, §6.2.2); uniform loads, wind, offsets: **never compared** (no public record, layout not measured): a file that has any is named |
 | 12 | Geometry | node / element | node position, element length/vector | yes: GEOMETRY. Shown for information; never transferred |
@@ -362,6 +362,37 @@ same layout.
   named in the report ("not compared (NOT MEASURED: `CIIFR_AUX_LAYOUT_NOT_MEASURED` side section …)"), never "0 differences".
   A family is added when a public file with records exists.
 
+### 6.2.3 Displacement and force records (measured 5 Dec 2026, M2b-3)
+Measured on the 27 unique CII files in the repo (`D:/t/m2b3-measure/SURVEY.md`; scripts `survey.mjs`, `shapes.mjs`):
+DISPLMNT records only in SOURCE 3 and TARGET 3-1 (1 each, v11), FORCMNT records only in T.CII (6, v14; its copy
+TEXPECTED-PARTIALLLYDONE.CII too). EF-05, BM2 and RMS-BLOW-1 have none, so their demos are unchanged.
+
+| Section | Pointer (ELEMENTS block) | CONTROL | Record |
+|---|---|---|---|
+| DISPLMNT | row 12 field 5 | row 2 field 5 | 20 lines: 2 slots x [node line (1 number), 9 lines of 6 numbers] |
+| FORCMNT | row 12 field 6 | row 2 field 6 | the same |
+
+- **The same in v11 and v14** (exact fixed-width decode, 8 of 8 records; the engine's `V14_AUX_BLOCKS`, `cii-index.js` and
+  the 3DC writer `cii2019_displmnt_sync.py` agree). Other versions are BLOCKED (`<KIND>_VERSION_NOT_MEASURED`). Custody
+  as §6.2.2; a node line that is not a whole number >= 0 makes the record unreadable. v14 writes E-format numbers in fixed
+  13-character fields that can touch (`0.000000E+00-2.500000E+03`), so only the fixed-width decoder reads them.
+- **Records are reached by pointer** (CAESAR does not keep them in element order: T.CII element 132 -> record 1) and
+  **owned by the node they store**: slot 1 holds the owning element's TO node in every public record; slot 2 is never
+  used (node 0, values empty). A used slot (node not 0) is one record at that node.
+- **Compare (vector-compare.js):** per node pair of the map (`nodeCorrespondence`), so the element and its direction do
+  not matter, and a renumbered node compares through the map. One presence row, then one row per changed value, labelled
+  by vector and value: displacements "Displacement D3 DX" (DX, DY, DZ, RX, RY, RZ as the 3DC writer stores them);
+  forces "Force F3 value 2" (by position: no writer confirms the order FX..MZ). Unchanged values are counted (55 compared
+  properties per record pair).
+- **Values as stored:** 9999.99 means "not set" in DISPLMNT (shown "9999.99 (not set)"); it differs from 0 (held at 0),
+  so "not set" against 0 is "changed". FORCMNT writes unused values as 0.
+- **Pairing:** a node with records in more than one slot on one side is held ("Displacement record pairing",
+  `VECTOR_RECORD_PAIRING_REFUSED`), never paired by order. A record at a node the map does not pair is "not mapped"
+  (named, not compared). Held and not-mapped records are not counted as compared.
+- **Slot 2 (Owner, 5 Dec 2026):** compared like slot 1 when its node is not 0. Its line positions are measured; its use
+  is not, because no public file fills it (named in the report's limits).
+- **Never used:** `parser/sections/forces.js`, which keeps only the largest force row per node.
+
 ### 6.3 Row outcome
 - `same` · `changed` (SOURCE -> TARGET values, and the numeric Δ) · `only in SOURCE` · `only in TARGET` · `not mapped` (the owner node or element has no pair).
 - Numbers compare as stored values (same units, §5.1), with the existing engine's absolute tolerance: 1e-9 for values
@@ -388,6 +419,9 @@ same layout.
   not shown as a number ("An unknown number of").
 - **Reducers, flanges, allowables (Revision 2.5, M2b-2):** compared the same way as bends (presence, then every field of
   §6.2.2); only changed fields are listed, the others are counted. They add to "properties compared".
+- **Displacements, forces (Revision 2.6, M2b-3):** compared per mapped node (§6.2.3): presence, then every value of the 9
+  vectors; held when a node has more than one record on a side; "not mapped" when the node has no pair. They add to
+  "properties compared".
 - **How the report is computed (Revision 2.2, M2):** the map is handed to the existing engine as its correspondence
   (`report.js` `mapToCorrespondence`: one LOCKED node row per used map pair; one HIGH element row per mapped or reversed
   element, matched by record number and FROM->TO). The engine's own steps then run unchanged: node custody gates,
@@ -542,7 +576,7 @@ same layout.
     - every other file: the same elements and nodes.
   - Kept as a warning, not an error: an all-OD-0 file is still read; the warning tells the user why sizes are missing.
 - **G2** Same-place ambiguity at 7 mm: closed by rule (b), §5.3.
-- **G3** Families not compared: displacements, forces, hangers (blocked on EF-05), nozzles, equipment (M2b-3, M2b-4); expansion joints, uniform loads, wind and offsets are never compared (layout not measured, named when present). Bends: compared since M2b-1 (§6.2.1); reducers, flanges, allowables since M2b-2 (§6.2.2).
+- **G3** Families not compared: hangers (blocked on EF-05), nozzles, equipment (M2b-4); expansion joints, uniform loads, wind and offsets are never compared (layout not measured, named when present). Bends: compared since M2b-1 (§6.2.1); reducers, flanges, allowables since M2b-2 (§6.2.2); displacements and forces since M2b-3 (§6.2.3).
 - **G4** Process and rigid differences produce no transfer operation unless the review input selects them. The review input is to be built from the user's picks. The writers exist (Writer 1B writes rigid weight too).
 - **G5** Closed in review round 1: the rigid-weight writer is Writer 1B (`WEIGHT_RIGID | Rigid weight`); only the review input is missing (G4).
 - **G6** The Property Transfer tab's version gate (v14 only).
@@ -773,6 +807,11 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **2.6 (5 Dec 2026, M2b-3):** displacement and force layouts measured (§6.2.3: 20 lines, 2 node slots of 9 vectors x 6,
+  v11 = v14) and compared per mapped node from exact records (`vector-compare.js`); pairing held when a node has more than
+  one record on a side; records at unpaired nodes "not mapped"; slot 2 compared like slot 1 (Owner, 5 Dec); force values
+  labelled by position. Synthetic generator: DISPLMNT, FORCMNT records with node fields (RENUMBER aux). G3 now hangers,
+  nozzles, equipment only.
 - **2.5 (5 Dec 2026, M2b-2):** reducer, flange and allowables layouts measured (§6.2.2) and compared from exact records;
   layouts keyed by CII version (v11, v14), other versions BLOCKED; flange name line kept (blank lines count in FLANGES);
   reducers and flanges held on reversed elements; v11 against v14 layouts BLOCKED; expansion joints, uniform loads, wind
