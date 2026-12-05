@@ -8,17 +8,17 @@
  *   { kind:'FRAME_SHIFT', by:[dx,dy,dz] }       moves every COORDS row (the whole model in the plant frame)
  *   { kind:'DELETE_END_ELEMENT', element }      removes an element whose one end has no other element
  *   { kind:'RENUMBER', from, add, aux? }        node numbers >= from get + add (ELEMENTS FROM/TO and COORDS; with
- *                                               aux:true also the bend node fields, as CAESAR renumbers them)
+ *                                               aux:true also the bend, displacement and force node fields)
  *   { kind:'REVERSE_ELEMENT', element }         stores the element TO->FROM (ends swapped, delta negated)
- * Auxiliary records an element points to (M2b-1; section 'BEND'):
+ * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT):
  *   { kind:'AUX_RECORD_FIELD', section, element, row, field, value }  a field of the record the element points to
  *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
  *   { kind:'AUX_POINTER_SWAP', section, a, b }   swaps two elements' pointers and their records (content per element kept)
  *   { kind:'AUX_RECORD_ADD', section, element, rows:[[...],...] }     appends a record, points the element at it, +1 CONTROL
  *   { kind:'AUX_RECORD_DELETE', section, element }   deletes the element's record as a writer would: pointer 0, later
  *                                                    pointers -1, -1 CONTROL (AUX_POINTER_SET 0 leaves the record unreferenced)
- * M1 scope: DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS only (geometry for the map);
- * the restraint and other auxiliary sections are not renumbered here.
+ * DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS (geometry for the map); RENUMBER with aux:true also
+ * changes the bend, displacement and force node fields. The restraint and other auxiliary sections are not renumbered here.
  * The auxiliary layout below is written down here on its own (not imported from aux-records.js), so the tests check the
  * reader against an independent statement of the layout (note §6.2.1). */
 const ROWS = 15, WIDTH = 13;
@@ -29,6 +29,9 @@ const AUX = Object.freeze({
   REDUCERS: { rows: { 11: 1, 14: 2 }, pointerRow: 14, pointerField: 0, control: [0, 4], nodeFields: [] },
   FLANGES: { rows: { 14: 12 }, pointerRow: 14, pointerField: 1, control: [0, 5], nodeFields: [] },
   ALLOWBLS: { rows: { 11: 26, 14: 28 }, pointerRow: 13, pointerField: 3, control: [2, 3], nodeFields: [] },
+  // Displacements and forces (note §6.2.3): 2 slots x [node line, 9 lines of 6]; the node lines are node fields.
+  DISPLMNT: { rows: { 11: 20, 14: 20 }, pointerRow: 12, pointerField: 4, control: [1, 4], nodeFields: [[0, 0], [10, 0]] },
+  FORCMNT: { rows: { 11: 20, 14: 20 }, pointerRow: 12, pointerField: 5, control: [1, 5], nodeFields: [[0, 0], [10, 0]] },
 });
 /** The CII version of the lines (VERSION row 1, second number), e.g. 11 or 14. */
 function versionOf(lines) {

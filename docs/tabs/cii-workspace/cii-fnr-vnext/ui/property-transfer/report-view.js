@@ -7,12 +7,23 @@ import { rootModuleUrl } from './map-view.js';
 const HERE = 'tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/';
 const ROW_LIMIT = 500;
 export const WORKER_SILENCE_MS = 60000;
-const OUTCOME_FILTERS = {
-  differences: (r) => r.family !== 'Not compared' && r.outcome !== 'held',
+// A displacement or force record at a node the map does not pair is "not mapped" inside its own family (M2b-3, review
+// S1): it is listed with the other not-compared rows, never with the differences, and named in the family count.
+export const OUTCOME_FILTERS = {
+  differences: (r) => r.family !== 'Not compared' && r.outcome !== 'held' && r.outcome !== 'not mapped',
   held: (r) => r.outcome === 'held',
-  notCompared: (r) => r.family === 'Not compared',
+  notCompared: (r) => r.family === 'Not compared' || r.outcome === 'not mapped',
   all: () => true,
 };
+
+/** The counts line: per family the differences, then held and not-mapped records in brackets (never "0" alone). */
+export function familySummary(report) {
+  return report.counts ? Object.entries(report.counts).map(([family, c]) => family === 'Not compared'
+    ? family + ' ' + (c.notMapped + c.onlyInSource + c.onlyInTarget)
+    : c.notCompared ? family + ' not compared (' + c.notCompared.split(':')[0] + ')'
+    : family + ' ' + (c.changed + c.onlyInSource + c.onlyInTarget) + (c.held ? ' (+' + c.held + ' held)' : '')
+      + (c.notMapped ? ' (+' + c.notMapped + ' not mapped)' : '')).join(' · ') : '';
+}
 
 /** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. */
 export function mountCiifrReport(panel, mapApi, options = {}) {
@@ -121,12 +132,6 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
   }
 
   function cell(tr, text) { const td = document.createElement('td'); td.textContent = text ?? ''; tr.append(td); return td; }
-  function familySummary(report) {
-    return report.counts ? Object.entries(report.counts).map(([family, c]) => family === 'Not compared'
-      ? family + ' ' + (c.notMapped + c.onlyInSource + c.onlyInTarget)
-      : c.notCompared ? family + ' not compared (' + c.notCompared.split(':')[0] + ')'
-      : family + ' ' + (c.changed + c.onlyInSource + c.onlyInTarget) + (c.held ? ' (+' + c.held + ' held)' : '')).join(' · ') : '';
-  }
   function render() {
     const report = state.report, body = $('[data-cr-rows]');
     body.replaceChildren();

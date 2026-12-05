@@ -190,7 +190,7 @@ test('flanges in the report (T.CII self-pair): 16 x 64 compared, no row, counted
   const { rep } = await report(T, T);
   assert.deepEqual(familyRows(rep, 'Flanges'), []);
   assert.deepEqual([rep.counts.Flanges.compared, rep.counts.Flanges.same, rep.counts.Flanges.notCompared], [16 * 64, 16 * 64, undefined]);
-  const aux = ['Bends', 'Reducers', 'Flanges', 'Allowables'].reduce((n, f) => n + rep.counts[f].compared, 0);
+  const aux = ['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces'].reduce((n, f) => n + rep.counts[f].compared, 0);
   assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + aux);
 });
 
@@ -229,7 +229,7 @@ test('expansion joints, uniform loads, wind, offsets: a file with any is named "
 });
 test('the total adds every exact-record family to the engine count', async () => {
   const { rep } = await report(SRC3, SRC3);
-  const aux = ['Bends', 'Reducers', 'Flanges', 'Allowables'].reduce((n, f) => n + rep.counts[f].compared, 0);
-  assert.equal(aux, 37 * 15 + 1 * 6 + 3 * 154);
+  const aux = ['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces'].reduce((n, f) => n + rep.counts[f].compared, 0);
+  assert.equal(aux, 37 * 15 + 1 * 6 + 3 * 154 + 1 * 55, 'M2b-3: plus the one displacement record (presence + 54 values)');
   assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + aux);
 });
