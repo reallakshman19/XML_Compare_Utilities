@@ -279,7 +279,7 @@ test('CSV has the note 6.4 columns, quotes commas, and the JSON is deterministic
   assert.equal(JSON.parse(reportJsonText(rep)).limitations.length, rep.limitations.length);
   // Formula guard: text that starts like a formula is written as text; numbers stay numbers.
   const one = reportCsvText(rep, [{ property: '=HYPERLINK("x")', sourceValue: '-5', targetValue: '+1.5e3', sourceKey: '@a', targetKey: '-X' }]).split('\r\n')[1];
-  assert.equal(one, ",\"'=HYPERLINK(\"\"x\"\")\",'@a,'-X,,,-5,+1.5e3,,,");
+  assert.equal(one, ",\"'=HYPERLINK(\"\"x\"\")\",'@a,'-X,,,-5,+1.5e3,,,,", '12 columns: the M2b-1 partial column is last (empty here)');
 });
 test('elementRecordLines gives the 15 raw rows of an element record', () => {
   const lines = elementRecordLines(EF05, 1);
