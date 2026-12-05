@@ -6,8 +6,9 @@
  * - a record on one side only gives "only in SOURCE" / "only in TARGET";
  * - node fields (bend NODE1-3) are not element nodes, so the node map cannot translate them: they are compared as an
  *   offset from the owning element's TO node (0 = not set);
- * - a record that depends on the element direction (bend, reducer, flange) is held on a reversed element, because its
- *   fields do not line up; allowables do not depend on the direction and are compared;
+ * - on a reversed element, whether a record exists does not depend on the direction and is compared (only in SOURCE /
+ *   TARGET); the fields of a record that depends on the direction (bend, reducer, flange) are held, because they do not
+ *   line up; allowables do not depend on the direction and are compared (review round 1);
  * - the two sides must use the same record layout: a family whose layout differs between the two versions (reducers,
  *   allowables in v11 against v14) is BLOCKED, never compared field by field across layouts;
  * - a family that cannot be read on either side is BLOCKED (named, never "0 differences").
@@ -54,18 +55,19 @@ function fieldItems(fields, indexes, s, t, base) {
   });
 }
 
-/** Items of one mapped element: presence, then its fields (or one held item when reversed and the family is directional). */
+/** Items of one mapped element: presence, then its fields (one held item for the fields when reversed and the family is
+ * directional; presence is compared either way). */
 function elementItems(kind, layout, fields, indexes, e, s, t, base) {
   const word = layout.noun.toLowerCase();
   const presence = (outcome) => ({ ...base, property: layout.noun + ' presence', outcome,
     sourceValue: s ? word : 'no ' + word, targetValue: t ? word : 'no ' + word, delta: '' });
-  if (e.status === 'reversed' && REVERSED_WHY[kind]) {
-    // The reason first, then the record witness of the SOURCE side, so the row still says where the record is.
-    return [{ ...presence(HELD), property: layout.noun + ' record (reversed element)',
-      sourceWitness: REVERSED_HELD_REASON + ' (' + REVERSED_WHY[kind] + ')' + (base.sourceWitness ? '; ' + base.sourceWitness : '') }];
-  }
   if (s && !t) return [presence(ONLY_SOURCE)];
   if (!s && t) return [presence(ONLY_TARGET)];
+  if (e.status === 'reversed' && REVERSED_WHY[kind]) {
+    // The reason first, then the record witness of the SOURCE side, so the row still says where the record is.
+    return [presence(SAME), { ...presence(HELD), property: layout.noun + ' record (reversed element)',
+      sourceWitness: REVERSED_HELD_REASON + ' (' + REVERSED_WHY[kind] + ')' + (base.sourceWitness ? '; ' + base.sourceWitness : '') }];
+  }
   return [presence(SAME), ...fieldItems(fields, indexes, s, t, base)];
 }
 

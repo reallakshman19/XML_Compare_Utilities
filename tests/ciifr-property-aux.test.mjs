@@ -184,8 +184,9 @@ test('a bend on a reversed element is held, with the reason (the bend belongs to
   assert.deepEqual(bendRows(rep).map(row), [['Bend record (reversed element)', '390->420', OUTCOME.HELD, 'bend', 'bend', '']]);
   assert.match(bendRows(rep)[0].sourceWitness, /^AUX_RECORD_ON_REVERSED_ELEMENT .*; BEND record \d+, CII lines \d+-\d+$/);
   assert.equal(rep.counts.Bends.held, 1);
-  // A held bend is not a compared property (as in Restraints): 10 bends x 15 compared, all same.
-  assert.deepEqual([rep.counts.Bends.compared, rep.counts.Bends.same], [10 * 15, 10 * 15]);
+  // A held bend is not a compared property (as in Restraints): 10 bends x 15 compared, all same, plus the presence of the
+  // reversed one, which does not depend on the direction (M2b-2 review round 1).
+  assert.deepEqual([rep.counts.Bends.compared, rep.counts.Bends.same], [10 * 15 + 1, 10 * 15 + 1]);
 });
 test('a model renumbered with its bend nodes gives no bend row (node fields compare as an offset from TO)', async () => {
   const { text: target, manifest } = makeSyntheticPair(RMS, [{ kind: 'RENUMBER', from: 400, add: 10000, aux: true }]);

@@ -52,9 +52,9 @@ export const REPORT_LIMITS = Object.freeze([
   'Expansion joints, uniform loads, wind and offsets are never compared: no public file has a record of them, so their layout is not measured. A file that has any is named under the limitations.',
   'Reducers and allowables have a different record layout in v11 and v14; a v11 against v14 pair does not compare them (BLOCKED, named). Flanges are measured on v14 only.',
   'Reducer, flange and allowables fields without a known name are compared as stored and labelled by row and field.',
-  'A reducer or flange on a reversed element is held: the far end changes with the direction. Allowables do not depend on the direction.',
+  'The fields of a reducer or flange on a reversed element are held: the far end changes with the direction; whether the record exists is compared. Allowables do not depend on the direction.',
   'Bend node fields (node 1-3) are compared as an offset from the TO node of their element: they are not element nodes, so the node map cannot translate them.',
-  'A bend on a reversed element is held: the bend belongs to the TO end, so its fields do not line up.',
+  'The fields of a bend on a reversed element are held: the bend belongs to the TO end, so its fields do not line up; whether the bend exists is compared.',
   'Bend type codes and angle codes (e.g. -2.0202) are compared as stored; their meaning is not mapped.',
   'Only elements the map marks mapped or reversed are compared; split, merged, ambiguous and not-mapped elements are listed under "Not compared".',
   'Restraint type codes are compared as codes; their meaning is not mapped.',
@@ -339,7 +339,8 @@ export async function buildCompareReport(input, options = {}) {
   const unmeasured = new Map();
   for (const [side, text] of [['SOURCE', sourceText], ['TARGET', targetText]]) {
     for (const f of presentUnmeasuredFamilies(text)) {
-      const found = side + ' ' + f.section + ' (' + f.rows + ' rows, ' + f.pointers + ' element pointers, CONTROL ' + f.control + ')';
+      const found = side + ' ' + f.section + ' (' + f.rows + ' rows, ' + f.pointers + ' element pointers, '
+        + (f.unreadable ? f.unreadable + ' unreadable pointers, ' : '') + 'CONTROL ' + (Number.isFinite(f.control) ? f.control : 'unreadable') + ')';
       unmeasured.set(f.family, [...(unmeasured.get(f.family) || []), found]);
     }
   }

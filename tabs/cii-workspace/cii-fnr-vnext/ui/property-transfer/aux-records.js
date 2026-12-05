@@ -65,7 +65,7 @@ export const AUX_LAYOUT = Object.freeze({
   FLANGE: family({ section: 'FLANGES', noun: 'Flange', family: 'Flanges', pointerRow: 14, pointerField: 1, controlRow: 0, controlField: 5,
     keepBlankRows: true, versions: { 14: [5, 6, 3, TEXT, ...repeat(8, 6)] }, named: [field('name', 'Flange name', 3, 0, TEXT)] }),
   ALLOWABLE: family({ section: 'ALLOWBLS', noun: 'Allowables', family: 'Allowables', pointerRow: 13, pointerField: 3, controlRow: 2, controlField: 3,
-    versions: { 11: [...repeat(25, 6), 3], 14: [...repeat(25, 6), 2, 6, 6] }, listChangedOnly: true }),
+    versions: { 11: [...repeat(25, 6), 3], 14: [...repeat(25, 6), 2, 6, 6] } }),
 });
 
 /** Families with no record in any public file: their layout is not measured, so their presence is reported, never compared.
@@ -93,6 +93,9 @@ function sectionRows(lines, name, keepBlank = false) {
   for (let i = at + 1; i < lines.length && !/^\s*#\$/.test(lines[i].text); i += 1) if (keepBlank || lines[i].text.trim()) rows.push(lines[i]);
   // A section that ends the file may be followed by the last (empty) line of the text; it is not a row.
   if (keepBlank) while (rows.length && !rows[rows.length - 1].text.trim() && rows[rows.length - 1].end === lines[lines.length - 1].end) rows.pop();
+  // Every record has number rows, so a section of blank lines only holds no record (review round 1: a stray blank line in an
+  // empty FLANGES section is not a flange record; inside a section with records it still breaks the row count).
+  if (keepBlank && rows.every((r) => !r.text.trim())) return [];
   return rows;
 }
 const conflict = (list, code, details = {}) => list.push(Object.freeze({ code, ...details }));
@@ -133,10 +136,9 @@ function decodeRecord(rows, shape) {
   const values = [];
   for (let r = 0; r < shape.length; r += 1) {
     if (shape[r] === TEXT) {
-      // A text row holds text (or nothing): a row of numbers here means the record is not where the pointer says.
-      const text = rows[r].text.trim();
-      if (text && decodeCiiNumericRow(rows[r].text)) return null;
-      values.push(text);
+      // A text row holds any text, or nothing: a name such as "150" is a valid name (review round 1). A record out of place is
+      // caught by the number rows around the text row (exact counts per row) and by the section row count.
+      values.push(rows[r].text.trim());
       continue;
     }
     const row = decodeCiiNumericRow(rows[r].text);
@@ -195,18 +197,22 @@ export function readAuxRecords(text, kind) {
     recordCount: bound.recordCount, byElement: blocked ? new Map() : bound.byElement });
 }
 
-/** The families of UNMEASURED_FAMILIES that this file has any record of (section rows, an element pointer or a CONTROL
- * count), each with what was found. Read only; nothing of them is compared. */
+/** The families of UNMEASURED_FAMILIES that this file has any record of (section rows, an element pointer, a pointer that cannot
+ * be read, or a CONTROL count other than 0), each with what was found. Read only; nothing of them is compared.
+ * Only a clear 0 in a pointer row of the measured length means "none" (review round 1: a blank, short or unreadable pointer row
+ * cannot show that the element has no such record, so it names the family). */
 export function presentUnmeasuredFamilies(text) {
   const lines = indexLines(String(text ?? ''));
   const elements = sectionRows(lines, 'ELEMENTS');
   return UNMEASURED_FAMILIES.map((f) => {
-    let pointers = 0;
+    let pointers = 0, unreadable = 0;
     for (let o = 0; o + ELEMENT_BLOCK_ROWS <= elements.length; o += ELEMENT_BLOCK_ROWS) {
-      const v = decodeCiiNumericRow(elements[o + f.pointerRow]?.text)?.[f.pointerField];
-      if (!(v === 0 || v === null || v === undefined)) pointers += 1;   // anything but a clear 0 counts as present
+      const row = decodeCiiNumericRow(elements[o + f.pointerRow]?.text);
+      const v = row?.length === POINTER_ROW_LENGTH[f.pointerRow] ? row[f.pointerField] : null;
+      if (typeof v !== 'number' || !Number.isFinite(v)) unreadable += 1;
+      else if (v !== 0) pointers += 1;
     }
     const rows = sectionRows(lines, f.section).length, control = controlValue(lines, f.controlRow, f.controlField);
-    return { ...f, rows, pointers, control };
-  }).filter((f) => f.rows || f.pointers || f.control !== 0);
+    return { ...f, rows, pointers, unreadable, control };
+  }).filter((f) => f.rows || f.pointers || f.unreadable || f.control !== 0);
 }

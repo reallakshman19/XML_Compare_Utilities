@@ -72,7 +72,7 @@ test('record content as stored: reducers in v11 (1 row) and v14 (2 rows), a flan
   assert.equal([...readAuxRecords(SRC3, 'ALLOWABLE').byElement.values()][0].values.length, 25 * 6 + 3);
   assert.equal([...readAuxRecords(T, 'ALLOWABLE').byElement.values()][0].values.length, 25 * 6 + 2 + 12);
 });
-test('fail-closed: a version not measured, a flange in v11, a broken flange section', () => {
+test('fail-closed: a version not measured, a flange in v11, a broken flange section; a numeric flange name and blank-only FLANGES read', () => {
   // VERSION 12: the reducer (and bend) of RMS-BLOW-1 are never read with a v11 or v14 layout.
   const v = lineOf(RMS, /^#\$ VERSION/) + 1;
   const v12 = setLine(RMS, v, (l) => l.replace('11.0000', '12.0000'));
@@ -88,9 +88,22 @@ test('fail-closed: a version not measured, a flange in v11, a broken flange sect
   const f = lineOf(T, /^#\$ FLANGES/) + 4;
   const broken = T.split('\n').filter((_, k) => k !== f).join('\n');
   assert.equal(readAuxRecords(broken, 'FLANGE').code, 'FLANGE_SECTION_ROW_COUNT_NOT_MULTIPLE_OF_12');
-  // Numbers where the name line should be: the record is not where the pointer says.
-  const shifted = setLine(T, f, () => '   1.000000E+00 2.000000E+00 3.000000E+00');
-  assert.equal(readAuxRecords(shifted, 'FLANGE').code, 'FLANGE_RECORD_UNREADABLE');
+  // Review round 1: a name that reads as a number ("150") is a name; the record is still checked by its number rows.
+  const named150 = setLine(T, f, () => '150');
+  const r150 = readAuxRecords(named150, 'FLANGE');
+  assert.deepEqual([r150.state, [...r150.byElement.values()].find((r) => r.pointer === 1).values[14]], ['READ', '150']);
+  // A record out of place: one line lost from record 1 and one blank line added at the end of FLANGES (the row count stays
+  // 192 = 16 x 12) shifts every row after it, so a 3-number row meets a 6-number place and the record is unreadable.
+  const lines = T.split('\n'); const end = lines.findIndex((l, k) => k > f && /^#\$/.test(l));
+  lines.splice(end, 0, ''); lines.splice(f - 2, 1);
+  assert.equal(readAuxRecords(lines.join('\n'), 'FLANGE').code, 'FLANGE_RECORD_UNREADABLE');
+  // Review round 1: blank lines alone in FLANGES are no record (v11 EF-05 stays READ); one blank line inside a section with
+  // records still breaks the row count (v14 T.CII).
+  const fe = lineOf(EF05, /^#\$ FLANGES/);
+  const blankV11 = setLine(EF05, fe, (l) => l + '\n\n   ');
+  assert.deepEqual([readAuxRecords(blankV11, 'FLANGE').state, readAuxRecords(blankV11, 'FLANGE').recordCount], ['READ', 0]);
+  const blankV14 = setLine(T, f, (l) => l + '\n');
+  assert.equal(readAuxRecords(blankV14, 'FLANGE').code, 'FLANGE_SECTION_ROW_COUNT_NOT_MULTIPLE_OF_12');
 });
 
 // ---- Reducers in the report (note §6.2 row 8) ----
@@ -116,14 +129,19 @@ test('reducers: removed is "only in SOURCE", added is "only in TARGET", a broken
   assert.ok(rep.limitations.some((l) => /^Reducers not compared for these files \(BLOCKED: TARGET REDUCER_POINTER_SHARED/.test(l)));
   assert.equal(rep.counts.Reducers.compared, 0);
 });
-test('a reducer on a reversed element is held (the far end changes with the direction) and not counted as compared', async () => {
+test('a reducer on a reversed element: its fields are held (the far end changes with the direction), its presence is compared', async () => {
   const el = firstWith(readAuxRecords(RMS, 'REDUCER'));
   const { rep, map } = await report(RMS, makeSyntheticPair(RMS, [{ kind: 'REVERSE_ELEMENT', element: el }]).text);
   const e = readAuxRecords(RMS, 'REDUCER').elements[el - 1];
   assert.equal(map.elements.find((m) => m.source === e.from + '->' + e.to).status, 'reversed');
   assert.deepEqual(familyRows(rep, 'Reducers').map((r) => [r.property, r.outcome]), [['Reducer record (reversed element)', OUTCOME.HELD]]);
   assert.match(familyRows(rep, 'Reducers')[0].sourceWitness, /^AUX_RECORD_ON_REVERSED_ELEMENT \(the far end changes with the direction\); REDUCERS record 1/);
-  assert.deepEqual([rep.counts.Reducers.held, rep.counts.Reducers.compared], [1, 0]);
+  assert.deepEqual([rep.counts.Reducers.held, rep.counts.Reducers.compared], [1, 1], 'held fields not counted; presence counted');
+  // Review round 1: a reducer removed on a reversed element is "only in SOURCE", not held.
+  const gone = makeSyntheticPair(RMS, [{ kind: 'REVERSE_ELEMENT', element: el }, { kind: 'AUX_RECORD_DELETE', section: 'REDUCERS', element: el }]).text;
+  const g = (await report(RMS, gone)).rep;
+  assert.deepEqual(familyRows(g, 'Reducers').map((r) => [r.property, r.outcome]), [['Reducer presence', OUTCOME.ONLY_SOURCE]]);
+  assert.deepEqual([g.counts.Reducers.onlyInSource, g.counts.Reducers.held], [1, 0]);
 });
 test('v11 against v14: reducers are BLOCKED (layouts differ), never compared field by field', () => {
   const s = readAuxRecords(EF05, 'REDUCER');
@@ -160,6 +178,20 @@ test('flanges (T.CII, v14): self 0 changes (16 x 64 compared); a name change and
   const valued = makeSyntheticPair(T, [{ kind: 'AUX_RECORD_FIELD', section: 'FLANGES', element: el, row: 0, field: 2, value: 700 }]).text;
   const b = compareAuxFamily('FLANGE', 'Flanges', idMap(s), s, readAuxRecords(valued, 'FLANGE'), () => '');
   assert.deepEqual(b.items.filter((i) => i.outcome !== OUTCOME.SAME).map(row), [['Flange row 1 field 3', OUTCOME.CHANGED, '616', '700', '84']]);
+  // A flange on a reversed element: presence compared, fields held (the flange end changes with the direction).
+  const rev = idMap(s); rev.elements[el - 1].status = 'reversed';
+  const h = compareAuxFamily('FLANGE', 'Flanges', rev, s, s, () => '');
+  const held = h.items.filter((i) => i.outcome !== OUTCOME.SAME);
+  assert.deepEqual(held.map((i) => [i.property, i.outcome]), [['Flange record (reversed element)', OUTCOME.HELD]]);
+  assert.match(held[0].sourceWitness, /^AUX_RECORD_ON_REVERSED_ELEMENT \(the flange end changes with the direction\); FLANGES record 1/);
+  assert.equal(h.items.length, 15 * 64 + 2);
+});
+test('flanges in the report (T.CII self-pair): 16 x 64 compared, no row, counted in the total', async () => {
+  const { rep } = await report(T, T);
+  assert.deepEqual(familyRows(rep, 'Flanges'), []);
+  assert.deepEqual([rep.counts.Flanges.compared, rep.counts.Flanges.same, rep.counts.Flanges.notCompared], [16 * 64, 16 * 64, undefined]);
+  const aux = ['Bends', 'Reducers', 'Flanges', 'Allowables'].reduce((n, f) => n + rep.counts[f].compared, 0);
+  assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + aux);
 });
 
 // ---- Families without a measured layout ----
@@ -176,6 +208,24 @@ test('expansion joints, uniform loads, wind, offsets: a file with any is named "
   const e = lineOf(RMS, /^#\$ ELEMENTS/) + 1 + 13;
   const wind = setLine(RMS, e, (l) => l.slice(0, 15) + '1'.padStart(13, ' ') + l.slice(28));
   assert.deepEqual(presentUnmeasuredFamilies(wind).map((f) => [f.family, f.pointers]), [['Wind', 1]]);
+  // Review round 1: a blank pointer field is not "none": blanking the uniform-load pointer (row 13, field 1) names the family.
+  const blank = setLine(RMS, e, (l) => ' '.repeat(15) + l.slice(15));
+  assert.deepEqual(presentUnmeasuredFamilies(blank).map((f) => [f.family, f.pointers, f.unreadable]), [['Uniform loads', 0, 1]]);
+  // A pointer row of another length cannot show "none" for any of its fields.
+  const short = setLine(RMS, e, (l) => l.slice(0, 41));
+  assert.deepEqual(presentUnmeasuredFamilies(short).map((f) => [f.family, f.unreadable]), [['Uniform loads', 1], ['Wind', 1], ['Offsets', 1]]);
+  // Through the report the engine already refuses such a pointer row for the whole report (no "0 differences" either way).
+  await assert.rejects(report(RMS, blank), /CII_WORKSPACE_RIGID_AUXILIARY_PARSE_BLOCKED/);
+  await assert.rejects(report(RMS, short), /CII_WORKSPACE_RIGID_AUXILIARY_PARSE_BLOCKED/);
+  // A CONTROL count alone names the family (CONTROL row 2, field 1 = uniform loads); an unreadable CONTROL row says so.
+  const c = lineOf(RMS, /^#\$ CONTROL/) + 3;
+  const ctl = setLine(RMS, c, (l) => l.slice(0, 2) + '1'.padStart(13, ' ') + l.slice(15));
+  assert.deepEqual(presentUnmeasuredFamilies(ctl).map((f) => [f.family, f.control]), [['Uniform loads', 1]]);
+  assert.equal((await report(RMS, ctl)).rep.counts['Uniform loads'].notCompared,
+    'NOT MEASURED: CIIFR_AUX_LAYOUT_NOT_MEASURED TARGET UNIFORM (0 rows, 0 element pointers, CONTROL 1)');
+  const junk = (await report(RMS, setLine(RMS, c, () => '  garbage'))).rep;
+  assert.equal(junk.counts['Uniform loads'].notCompared, 'NOT MEASURED: CIIFR_AUX_LAYOUT_NOT_MEASURED TARGET UNIFORM (0 rows, 0 element pointers, CONTROL unreadable)');
+  assert.equal(junk.counts.Allowables.notCompared, 'BLOCKED: TARGET ALLOWABLE_CONTROL_COUNT_UNREADABLE');
 });
 test('the total adds every exact-record family to the engine count', async () => {
   const { rep } = await report(SRC3, SRC3);

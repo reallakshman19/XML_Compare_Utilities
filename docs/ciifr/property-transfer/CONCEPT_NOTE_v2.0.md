@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.5** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.5** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -307,7 +307,8 @@ same layout.
   So a model renumbered with its bend nodes compares "same" (shown on RMS-BLOW-1 renumbered by the synthetic generator; the
   pair SOURCE 3 / TARGET 3-1 is not mapped by the default map, so no report shows it, and its one exception above would show
   "changed"). The angles place those nodes along the bend, which
-  belongs to the element's TO end, so **a bend on a reversed element is held** (`AUX_RECORD_ON_REVERSED_ELEMENT`).
+  belongs to the element's TO end, so **the fields of a bend on a reversed element are held** (`AUX_RECORD_ON_REVERSED_ELEMENT`);
+  whether the element has a bend does not depend on the direction and is compared (Revision 2.5 review round 1).
 - **Not explained, compared as stored:** angle code -2.0202 (all 3DC records and SOURCE 3 / TARGET 3-1; `BM_CII_SOURCE` stores
   45 there); type codes 0/1; radius 0 (every 3DC fixture record: whether CAESAR reads 0 as "default radius" is not known); the
   three trailing fields (0 everywhere; the 3DC writer pads them).
@@ -340,17 +341,24 @@ same layout.
   `ALLOWABLE_…`), plus `<KIND>_VERSION_NOT_MEASURED` when a file has records of a family on a version whose layout was not
   measured (any version but 11 and 14; flanges on any version but 14). Bends are now also limited to v11 and v14.
 - **Blank lines in FLANGES:** of the 16 flange records in T.CII, 6 have a name and 10 a blank name line, so blank lines
-  count inside FLANGES (192 lines = 16 x 12); in every other section they are skipped as before.
+  count inside FLANGES (192 lines = 16 x 12); in every other section they are skipped as before. A FLANGES section of blank
+  lines only holds no record (every record has number rows), so a stray blank line in an empty section is not refused as a
+  flange; inside a section with records it still breaks the row count (review round 1).
 - **Field names:** reducer field 1 far-end OD, field 2 far-end wall, field 3 angle (the 3DC writer writes
-  [second diameter, 0, angle, 0, 0]; CAESAR's SOURCE 3 stores 8.1788 as the wall); flange line 4 is the name. Every other
+  [second diameter, 0, angle, 0, 0]; CAESAR's SOURCE 3 stores 8.1788 as the wall); flange line 4 is the name, any text
+  (a name such as "150" is valid; a record out of place is caught by the exact number counts of the rows around it and by
+  the section row count, review round 1). Every other
   field is compared as stored and labelled by row and field ("Allowables row 2 field 4"); their meaning is not mapped.
-- **Direction:** a reducer's far end and a flange's end change with the element direction, so they are held on a reversed
-  element (`AUX_RECORD_ON_REVERSED_ELEMENT`); allowables do not depend on the direction and are compared.
+- **Direction:** a reducer's far end and a flange's end change with the element direction, so their fields are held on a
+  reversed element (`AUX_RECORD_ON_REVERSED_ELEMENT`); whether the record exists is compared (only in SOURCE / TARGET),
+  since it does not depend on the direction (review round 1). Allowables do not depend on the direction and are compared.
 - **Versions:** when SOURCE and TARGET use different layouts for a family (reducers and allowables, v11 against v14), the
   family is BLOCKED (`CIIFR_AUX_LAYOUT_DIFFERS_BY_VERSION`), never compared field by field across layouts.
 - **Families without a measured layout:** expansion joints (EXPJT), uniform loads (UNIFORM), wind (WIND) and offsets (OFFSETS)
   have no record in any of the 28 CII files in the repo. The Owner decided on 5 Dec 2026 not to guess their layout: a file
-  with any row in such a section, an element pointer to it (rows 12-13, as the v14 table places them) or a CONTROL count is
+  with any row in such a section, an element pointer to it (rows 12-13, as the v14 table places them), a pointer that
+  cannot be read (blank, or a pointer row of another length: only a clear 0 means none, review round 1) or a CONTROL count
+  other than 0 (or unreadable) is
   named in the report ("not compared (NOT MEASURED: `CIIFR_AUX_LAYOUT_NOT_MEASURED` side section …)"), never "0 differences".
   A family is added when a public file with records exists.
 
@@ -371,6 +379,8 @@ same layout.
     ("Rigid record pairing", with the blocker code), not shown as "same".
   - (Revision 2.4) A bend on a reversed element is held ("Bend record (reversed element)", §6.2.1). The witness gives the
     reason, then the record (BEND record, CII lines). As in Restraints, a held bend is not counted as a compared property.
+    (Revision 2.5 review round 1) Its presence row is compared and counted; a bend, reducer or flange on one side only of a
+    reversed element is "only in SOURCE / TARGET", not held.
 - **Bends (Revision 2.4, M2b-1):** for every mapped or reversed element with a bend on either side: one presence row
   ("Bend presence": same / only in SOURCE / only in TARGET), then, when both sides have one, one row per field of §6.2.1 (15
   compared properties per bend). The report reads them itself (`aux-records.js`, `aux-compare.js`); the engine is not changed.
@@ -768,6 +778,10 @@ Each step follows the usual cycle:
   reducers and flanges held on reversed elements; v11 against v14 layouts BLOCKED; expansion joints, uniform loads, wind
   and offsets named when present, never compared (Owner, 5 Dec). Synthetic generator: REDUCERS, FLANGES, ALLOWBLS records
   (version-aware record sizes).
+- **2.5 review round 1 (5 Dec 2026):** a blank or unreadable pointer of an unmeasured family names it (only a clear 0 is
+  none); presence of a bend, reducer or flange on a reversed element is compared, only its fields held; a flange name may
+  read as numbers; a FLANGES section of blank lines only is empty; an unreadable CONTROL row reads "CONTROL unreadable";
+  the page hint lists the families compared now. Tests: flanges through the report, reversed flange, CONTROL-only detection.
 - **2.4 review round 1 (5 Dec 2026):** the reader now also refuses a record no element points to, a CONTROL bend count
   not equal to the records, a blank pointer and a short pointer row; a held bend is not counted as compared and keeps its
   record witness; a map change stops the running Worker job; the total is not shown as a number without the engine count.
