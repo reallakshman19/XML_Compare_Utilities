@@ -319,7 +319,7 @@ export async function buildCompareReport(input, options = {}) {
   const bends = compareAuxFamily('BEND', 'Bends', map, readAuxRecords(latin1Text(source.bytes), 'BEND'),
     readAuxRecords(latin1Text(target.bytes), 'BEND'), mapElementStatus);
   for (const item of bends.items) {
-    bump('Bends', item.outcome);
+    bump('Bends', item.outcome, item.outcome !== OUTCOME.HELD); // a held bend is not a compared property (as Restraints)
     if (item.outcome !== OUTCOME.SAME) rows.push(item);
   }
 
@@ -382,8 +382,10 @@ export async function buildCompareReport(input, options = {}) {
     map: { schema: map.schema, createdAt: map.createdAt, source: map.source, target: map.target, settings: map.settings, counts: map.counts },
     engine: { schema: deltas.schema, comparedPropertyCount: deltas.summary?.comparedPropertyCount ?? null,
       correspondenceIdentity: correspondence.correspondenceIdentity },
-    // The engine's count plus the properties this report compares itself from the exact records (Bends).
-    comparedPropertyCount: (deltas.summary?.comparedPropertyCount ?? 0) + counts.Bends.compared,
+    // The engine's count plus the properties this report compares itself from the exact records (Bends);
+    // null (never a plausible-looking total) when the engine gives no count.
+    comparedPropertyCount: Number.isFinite(deltas.summary?.comparedPropertyCount)
+      ? deltas.summary.comparedPropertyCount + counts.Bends.compared : null,
     counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +
       (l.reason ? ': ' + l.reason : '') + ').'), ...REPORT_LIMITS],
   };

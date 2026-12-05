@@ -15,6 +15,8 @@
  *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
  *   { kind:'AUX_POINTER_SWAP', section, a, b }   swaps two elements' pointers and their records (content per element kept)
  *   { kind:'AUX_RECORD_ADD', section, element, rows:[[...],...] }     appends a record, points the element at it, +1 CONTROL
+ *   { kind:'AUX_RECORD_DELETE', section, element }   deletes the element's record as a writer would: pointer 0, later
+ *                                                    pointers -1, -1 CONTROL (AUX_POINTER_SET 0 leaves the record unreferenced)
  * M1 scope: DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS only (geometry for the map);
  * the restraint and other auxiliary sections are not renumbered here.
  * The auxiliary layout below is written down here on its own (not imported from aux-records.js), so the tests check the
@@ -92,17 +94,31 @@ function auxEdit(lines, edit) {
     writeInteger(lines, a.row + aux.pointerRow, aux.pointerField, pb); writeInteger(lines, b.row + aux.pointerRow, aux.pointerField, pa);
     return { ...edit, pointers: [pa, pb] };
   }
+  if (edit.kind === 'AUX_RECORD_DELETE') {
+    const el = elementAt(lines, edit.element), start = recordStart(lines, edit.section, el), pointer = pointerAt(lines, el, aux);
+    lines.splice(start, aux.rows);
+    for (const other of elements(lines)) {
+      const p = pointerAt(lines, other, aux);
+      if (other.e === el.e) writeInteger(lines, other.row + aux.pointerRow, aux.pointerField, 0);
+      else if (p > pointer) writeInteger(lines, other.row + aux.pointerRow, aux.pointerField, p - 1);
+    }
+    addControl(lines, aux, -1);
+    return { ...edit, from: String(el.from), to: String(el.to), pointer };
+  }
   if (edit.kind !== 'AUX_RECORD_ADD') throw new Error('SYNTHETIC_EDIT_KIND_UNKNOWN:' + edit.kind);
   const el = elementAt(lines, edit.element), range = sectionAt(lines, edit.section);
   if (edit.rows?.length !== aux.rows) throw new Error('SYNTHETIC_AUX_RECORD_SHAPE:' + edit.section);
   const pointer = (range.end - range.start) / aux.rows + 1;
   lines.splice(range.end, 0, ...edit.rows.map((values) => '  ' + values.map(formatCiiField).join('')));
   writeInteger(lines, el.row + aux.pointerRow, aux.pointerField, pointer);
+  addControl(lines, aux, 1);
+  return { ...edit, from: String(el.from), to: String(el.to), pointer };
+}
+function addControl(lines, aux, by) {
   const control = sectionAt(lines, 'CONTROL').start + aux.control[0];
   const count = readField(lines[control], aux.control[1]);
-  if (aux.control[1] === 0) lines[control] = String(count + 1).padStart(15, ' ') + lines[control].slice(15);
-  else writeInteger(lines, control, aux.control[1], count + 1);
-  return { ...edit, from: String(el.from), to: String(el.to), pointer };
+  if (aux.control[1] === 0) lines[control] = String(count + by).padStart(15, ' ') + lines[control].slice(15);
+  else writeInteger(lines, control, aux.control[1], count + by);
 }
 function renumberAux(lines, edit) {
   let changed = 0;

@@ -43,7 +43,9 @@ function elementItems(layout, family, e, s, t, base) {
   const presence = (outcome) => ({ ...base, property: layout.noun + ' presence', outcome,
     sourceValue: s ? word : 'no ' + word, targetValue: t ? word : 'no ' + word, delta: '' });
   if (e.status === 'reversed') {
-    return [{ ...presence(HELD), property: layout.noun + ' record (reversed element)', sourceWitness: REVERSED_HELD_REASON, targetWitness: '' }];
+    // The reason first, then the record witness of each side, so the row still says where the record is.
+    return [{ ...presence(HELD), property: layout.noun + ' record (reversed element)',
+      sourceWitness: REVERSED_HELD_REASON + (base.sourceWitness ? '; ' + base.sourceWitness : '') }];
   }
   if (s && !t) return [presence(ONLY_SOURCE)];
   if (!s && t) return [presence(ONLY_TARGET)];

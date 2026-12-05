@@ -29,6 +29,7 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
 
   function stale() {
     state.run += 1; state.report = null; state.pair = null; state.selected = null;
+    cancelJob(); // a job of the old map must not run on (or fall back to) the page after the map changed
     const ready = Boolean(mapApi.pair()?.map);
     $('[data-cr-run]').disabled = !ready;
     if (ready) ensureWorker();
@@ -68,8 +69,15 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
       job.reject(Object.assign(new Error('CIIFR_REPORT_WORKER_SILENT'), { fallback: true, silent: true }));
     }, silenceMs);
   }
+  // Stop the running Worker job (its result would be of an old run): timer cleared, Worker stopped, promise rejected.
+  function cancelJob() {
+    const job = state.job;
+    if (!job) return;
+    state.job = null; clearTimeout(job.timer); state.worker?.terminate(); state.worker = null;
+    job.reject(new Error('CIIFR_REPORT_SUPERSEDED'));
+  }
   function inWorker(pair, run) {
-    if (state.job) { clearTimeout(state.job.timer); state.worker?.terminate(); state.worker = null; state.job.reject(new Error('CIIFR_REPORT_SUPERSEDED')); state.job = null; }
+    cancelJob();
     const worker = ensureWorker();
     if (!worker) return Promise.reject(Object.assign(new Error('WORKER_UNAVAILABLE'), { fallback: true }));
     return new Promise((resolve, reject) => {
@@ -92,6 +100,7 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
       try { report = await inWorker(pair, run); }
       catch (error) {
         if (!error.fallback) throw error;
+        if (run !== state.run) return; // superseded meanwhile: the newer run (or the map change) owns the screen
         where = error.silent ? 'on the page (the background worker stopped answering)' : 'on the page (no background worker)';
         status('Comparing… (on the page).');
         await new Promise((r) => setTimeout(r, 0));
@@ -107,7 +116,7 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
     state.report = report; state.pair = pair;
     const ms = Math.round(performance.now() - t0);
     const compared = report.comparedPropertyCount ?? report.engine.comparedPropertyCount;
-    status('Report ready (' + where + ', ' + ms + ' ms). ' + compared + ' properties compared. Nothing was written.');
+    status('Report ready (' + where + ', ' + ms + ' ms). ' + (compared ?? 'An unknown number of') + ' properties compared. Nothing was written.');
     render();
   }
 

@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.4** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.4** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -304,7 +304,9 @@ same layout.
 - **Direction:** node 1 is the element's TO node − 1 in 234 of 235 records (CAESAR also numbers node 2 TO − 2); the one exception
   (TARGET 3-1, 7900->7920, node 1 = 7909) shows the number is free. Node 1-3 are never element nodes and occur in no other
   section, so **the node map cannot translate them: they are compared as an offset from the element's TO node** (0 = not set).
-  A renumbered model (SOURCE 3 60929 vs TARGET 3-1 7299) then compares "same". The angles place those nodes along the bend, which
+  So a model renumbered with its bend nodes compares "same" (shown on RMS-BLOW-1 renumbered by the synthetic generator; the
+  pair SOURCE 3 / TARGET 3-1 is not mapped by the default map, so no report shows it, and its one exception above would show
+  "changed"). The angles place those nodes along the bend, which
   belongs to the element's TO end, so **a bend on a reversed element is held** (`AUX_RECORD_ON_REVERSED_ELEMENT`).
 - **Not explained, compared as stored:** angle code -2.0202 (all 3DC records and SOURCE 3 / TARGET 3-1; `BM_CII_SOURCE` stores
   45 there); type codes 0/1; radius 0 (every 3DC fixture record: whether CAESAR reads 0 as "default radius" is not known); the
@@ -314,7 +316,10 @@ same layout.
   element 152, which has no bend. Other tabs use it, so it stays unchanged; the report reads BEND itself.
 - **Fail-closed codes** (`aux-records.js`): `AUX_ELEMENT_BLOCK_ROW_COUNT_NOT_MULTIPLE_OF_15`, `AUX_ELEMENT_HEADER_UNREADABLE`,
   `BEND_POINTER_UNREADABLE`, `BEND_SECTION_ROW_COUNT_NOT_MULTIPLE_OF_3`, `BEND_POINTER_OUT_OF_RANGE`, `BEND_POINTER_SHARED`,
-  `BEND_RECORD_UNREADABLE` (a row not of the measured shape); and in the report `CIIFR_AUX_ELEMENT_ORDER_MISMATCH` when the
+  `BEND_RECORD_UNREADABLE` (a row not of the measured shape); (review round 1) `BEND_RECORD_UNREFERENCED` (a record no element
+  points to), `BEND_CONTROL_COUNT_MISMATCH` / `BEND_CONTROL_COUNT_UNREADABLE` (CONTROL row 2 field 1), a blank pointer field or a
+  pointer row that is not 6 numbers as `BEND_POINTER_UNREADABLE`, and the row-count check even when no element points into the
+  section; and in the report `CIIFR_AUX_ELEMENT_ORDER_MISMATCH` when the
   reader and the map name a different FROM->TO. Any of them makes the family "not compared (BLOCKED: side code)".
 
 ### 6.3 Row outcome
@@ -332,11 +337,13 @@ same layout.
     compared property.
   - (Revision 2.3) A rigid whose RIGID record pointer cannot be bound on one side (engine `CONFLICT`) is held too
     ("Rigid record pairing", with the blocker code), not shown as "same".
-  - (Revision 2.4) A bend on a reversed element is held ("Bend record (reversed element)", §6.2.1).
+  - (Revision 2.4) A bend on a reversed element is held ("Bend record (reversed element)", §6.2.1). The witness gives the
+    reason, then the record (BEND record, CII lines). As in Restraints, a held bend is not counted as a compared property.
 - **Bends (Revision 2.4, M2b-1):** for every mapped or reversed element with a bend on either side: one presence row
   ("Bend presence": same / only in SOURCE / only in TARGET), then, when both sides have one, one row per field of §6.2.1 (15
   compared properties per bend). The report reads them itself (`aux-records.js`, `aux-compare.js`); the engine is not changed.
-  The status line's "properties compared" is the engine's count plus these.
+  The status line's "properties compared" is the engine's count plus these; when the engine gives no count the total is
+  not shown as a number ("An unknown number of").
 - **How the report is computed (Revision 2.2, M2):** the map is handed to the existing engine as its correspondence
   (`report.js` `mapToCorrespondence`: one LOCKED node row per used map pair; one HIGH element row per mapped or reversed
   element, matched by record number and FROM->TO). The engine's own steps then run unchanged: node custody gates,
@@ -373,7 +380,8 @@ same layout.
   marks the row partly qualified (e.g. a SIF raw code whose meaning is not mapped), else empty. The screen shows "(partial)"
   after the outcome and a line in the details panel.
 - (Revision 2.4, N4) A Worker job that sends no message for 60 s is stopped and the report runs on the page ("the background
-  worker stopped answering"), so the screen never stays at "Comparing…".
+  worker stopped answering"), so the screen never stays at "Comparing…". A map change stops a running Worker job at once, so
+  an old job never falls back to the page. The longest silent gap measured in node is 6 s (T.CII, 1614 elements).
 - (Revision 2.3) The CSV starts with a UTF-8 byte-order mark (Excel then shows node names with accents right), and a cell
   that starts like a formula (`=`, `+`, `-`, `@`) and is not a number gets a leading `'` so Excel shows it as text. The
   screen loads only the small text module (`report-text.js`); the engine loads in the Worker.
@@ -721,6 +729,10 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **2.4 review round 1 (5 Dec 2026):** the reader now also refuses a record no element points to, a CONTROL bend count
+  not equal to the records, a blank pointer and a short pointer row; a held bend is not counted as compared and keeps its
+  record witness; a map change stops the running Worker job; the total is not shown as a number without the engine count.
+  Synthetic generator: AUX_RECORD_DELETE (a bend removed as a writer would).
 - **2.4 (4 Dec 2026, M2b-1):** BEND layout measured and written down (§6.2.1); the Bends family compared from the exact
   records (presence + 14 fields; node fields as an offset from TO; reversed held; BLOCKED named); N4 (silent Worker → page)
   and N6 (`partial` CSV column, screen marker) closed; "properties compared" includes the bends. Synthetic generator: edit
