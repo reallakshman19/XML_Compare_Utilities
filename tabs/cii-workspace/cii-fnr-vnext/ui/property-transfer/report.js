@@ -428,7 +428,7 @@ export async function buildCompareReport(input, options = {}) {
     engine: { schema: deltas.schema, comparedPropertyCount: deltas.summary?.comparedPropertyCount ?? null,
       correspondenceIdentity: correspondence.correspondenceIdentity },
     // The engine's count plus the properties this report compares itself from the exact records (bends, reducers,
-    // flanges, allowables); null (never a plausible-looking total) when the engine gives no count.
+    // flanges, allowables, displacements, forces; held and not-mapped records are not counted); null (never a plausible-looking total) when the engine gives no count.
     comparedPropertyCount: Number.isFinite(deltas.summary?.comparedPropertyCount)
       ? deltas.summary.comparedPropertyCount + [...AUX_FAMILIES, ...VECTOR_FAMILIES].reduce((n, [, family]) => n + counts[family].compared, 0) : null,
     counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +

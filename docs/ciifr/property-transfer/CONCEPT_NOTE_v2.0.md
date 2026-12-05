@@ -378,17 +378,23 @@ TEXPECTED-PARTIALLLYDONE.CII too). EF-05, BM2 and RMS-BLOW-1 have none, so their
   13-character fields that can touch (`0.000000E+00-2.500000E+03`), so only the fixed-width decoder reads them.
 - **Records are reached by pointer** (CAESAR does not keep them in element order: T.CII element 132 -> record 1) and
   **owned by the node they store**: slot 1 holds the owning element's TO node in every public record; slot 2 is never
-  used (node 0, values empty). A used slot (node not 0) is one record at that node.
+  used (node 0, values empty). A used slot (node not 0) is one record at that node. A slot with node 0 must hold only
+  the empty value (9999.99 in DISPLMNT, 0 in FORCMNT); any other value blocks the family (`<KIND>_UNUSED_SLOT_HAS_VALUES`),
+  so data is never read as nothing (review round 1).
 - **Compare (vector-compare.js):** per node pair of the map (`nodeCorrespondence`), so the element and its direction do
   not matter, and a renumbered node compares through the map. One presence row, then one row per changed value, labelled
   by vector and value: displacements "Displacement D3 DX" (DX, DY, DZ, RX, RY, RZ as the 3DC writer stores them);
   forces "Force F3 value 2" (by position: no writer confirms the order FX..MZ). Unchanged values are counted (55 compared
   properties per record pair).
 - **Values as stored:** 9999.99 means "not set" in DISPLMNT (shown "9999.99 (not set)"); it differs from 0 (held at 0),
-  so "not set" against 0 is "changed". FORCMNT writes unused values as 0.
+  so "not set" against 0 is "changed", shown without a numeric difference (9999.99 is a flag, not a displacement).
+  FORCMNT writes unused values as 0.
 - **Pairing:** a node with records in more than one slot on one side is held ("Displacement record pairing",
   `VECTOR_RECORD_PAIRING_REFUSED`), never paired by order. A record at a node the map does not pair is "not mapped"
-  (named, not compared). Held and not-mapped records are not counted as compared.
+  (named, not compared). Held and not-mapped records are not counted as compared. On screen a not-mapped record stays in
+  its own family: the counts line names it ("Displacements 0 (+2 not mapped)", never a bare "0"), and it is listed with
+  the "not compared (no pair)" rows, never with the differences (review round 1; the public pair SOURCE 3 / TARGET 3-1
+  maps no node, so both its records show this way).
 - **Slot 2 (Owner, 5 Dec 2026):** compared like slot 1 when its node is not 0. Its line positions are measured; its use
   is not, because no public file fills it (named in the report's limits).
 - **Never used:** `parser/sections/forces.js`, which keeps only the largest force row per node.
@@ -812,6 +818,8 @@ Each step follows the usual cycle:
   one record on a side; records at unpaired nodes "not mapped"; slot 2 compared like slot 1 (Owner, 5 Dec); force values
   labelled by position. Synthetic generator: DISPLMNT, FORCMNT records with node fields (RENUMBER aux). G3 now hangers,
   nozzles, equipment only.
+  Review round 1 (PR #335): not-mapped records named in the counts line and listed as not compared; a slot with node 0
+  that holds values blocks the family; no numeric difference against "not set".
 - **2.5 (5 Dec 2026, M2b-2):** reducer, flange and allowables layouts measured (§6.2.2) and compared from exact records;
   layouts keyed by CII version (v11, v14), other versions BLOCKED; flange name line kept (blank lines count in FLANGES);
   reducers and flanges held on reversed elements; v11 against v14 layouts BLOCKED; expansion joints, uniform loads, wind

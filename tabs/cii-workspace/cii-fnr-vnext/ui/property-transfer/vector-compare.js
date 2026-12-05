@@ -5,7 +5,7 @@
  *   element that points to the record and its direction do not matter;
  * - a node with records in more than one slot on one side is held: records are never paired by order;
  * - values compare as stored, vector by vector (9 vectors of 6 values), with the engine's absolute tolerance;
- *   9999.99 ("not set") is a value like any other, so "not set" against 0 is "changed";
+ *   9999.99 ("not set") is compared like any other value, so "not set" against 0 is "changed" (shown without a delta);
  * - a record at a node the map does not pair is "not mapped" (named, not compared);
  * - a family that cannot be read on either side is BLOCKED (named, never "0 differences"). */
 import { AUX_LAYOUT, nodeVectorRecords, VECTOR_COMPONENTS } from './aux-records.js';
@@ -35,7 +35,8 @@ function valueItems(kind, s, t, base) {
     const changed = Math.abs(a - b) > VALUE_TOLERANCE;
     return { ...base, property: LABEL[kind](Math.floor(i / VECTOR_COMPONENTS) + 1, i % VECTOR_COMPONENTS),
       outcome: changed ? CHANGED : SAME, sourceValue: valueText(a), targetValue: valueText(b),
-      delta: changed ? String(Number((b - a).toPrecision(12))) : '' };
+      // No numeric difference against "not set" (review N3): 9999.99 is a flag, not a displacement.
+      delta: changed && a !== NOT_SET && b !== NOT_SET ? String(Number((b - a).toPrecision(12))) : '' };
   });
 }
 

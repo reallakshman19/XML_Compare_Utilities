@@ -72,9 +72,9 @@ export const AUX_LAYOUT = Object.freeze({
   ALLOWABLE: family({ section: 'ALLOWBLS', noun: 'Allowables', family: 'Allowables', pointerRow: 13, pointerField: 3, controlRow: 2, controlField: 3,
     versions: { 11: [...repeat(25, 6), 3], 14: [...repeat(25, 6), 2, 6, 6] } }),
   DISPLMNT: family({ section: 'DISPLMNT', noun: 'Displacement', family: 'Displacements', pointerRow: 12, pointerField: 4, controlRow: 1,
-    controlField: 4, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2 }),
+    controlField: 4, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2, emptyValue: 9999.99 }),
   FORCMNT: family({ section: 'FORCMNT', noun: 'Force', family: 'Forces', pointerRow: 12, pointerField: 5, controlRow: 1,
-    controlField: 5, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2 }),
+    controlField: 5, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2, emptyValue: 0 }),
 });
 
 /** Families with no record in any public file: their layout is not measured, so their presence is reported, never compared.
@@ -176,6 +176,11 @@ function bindRecords(blocks, rows, layout, shape, prefix, conflicts, controlCoun
     const nodesOk = !layout.nodeSlots || Array.from({ length: layout.nodeSlots }, (_, k) => values?.[k * SLOT_VALUES])
       .every((n) => Number.isSafeInteger(n) && n >= 0);
     if (!values || !nodesOk) { conflict(conflicts, prefix + '_RECORD_UNREADABLE', { element: block.number, pointer: p }); continue; }
+    // A slot with node 0 is not used, so its values must be the measured empty value (9999.99 displacement, 0 force):
+    // anything else would be data read as nothing (review N1), so the family is BLOCKED.
+    const hidden = Array.from({ length: layout.nodeSlots || 0 }, (_, k) => k).filter((k) => values[k * SLOT_VALUES] === 0
+      && values.slice(k * SLOT_VALUES + 1, (k + 1) * SLOT_VALUES).some((v) => v !== layout.emptyValue));
+    if (hidden.length) { conflict(conflicts, prefix + '_UNUSED_SLOT_HAS_VALUES', { element: block.number, pointer: p, slots: hidden.map((k) => k + 1) }); continue; }
     byElement.set(block.number, Object.freeze({ element: block.number, from: block.from, to: block.to, pointer: p,
       values: Object.freeze(values), rows: Object.freeze(span.map((r) => r.text)), rowLines: Object.freeze(span.map((r) => r.line)),
       lines: Object.freeze([span[0].line, span[size - 1].line]), byteRange: Object.freeze([span[0].start, span[size - 1].end]) }));

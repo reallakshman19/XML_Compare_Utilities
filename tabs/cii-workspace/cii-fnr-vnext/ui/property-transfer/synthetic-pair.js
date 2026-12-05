@@ -17,8 +17,8 @@
  *   { kind:'AUX_RECORD_ADD', section, element, rows:[[...],...] }     appends a record, points the element at it, +1 CONTROL
  *   { kind:'AUX_RECORD_DELETE', section, element }   deletes the element's record as a writer would: pointer 0, later
  *                                                    pointers -1, -1 CONTROL (AUX_POINTER_SET 0 leaves the record unreferenced)
- * M1 scope: DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS only (geometry for the map);
- * the restraint and other auxiliary sections are not renumbered here.
+ * DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS (geometry for the map); RENUMBER with aux:true also
+ * changes the bend, displacement and force node fields. The restraint and other auxiliary sections are not renumbered here.
  * The auxiliary layout below is written down here on its own (not imported from aux-records.js), so the tests check the
  * reader against an independent statement of the layout (note §6.2.1). */
 const ROWS = 15, WIDTH = 13;

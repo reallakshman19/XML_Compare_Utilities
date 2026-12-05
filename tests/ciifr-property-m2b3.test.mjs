@@ -10,10 +10,12 @@ import { makeSyntheticPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/proper
 import { readAuxRecords, nodeVectorRecords } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/aux-records.js';
 import { compareNodeVectors } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/vector-compare.js';
 import { buildCompareReport, OUTCOME } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report.js';
+import { familySummary, OUTCOME_FILTERS } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report-view.js';
 
 const root = new URL('../', import.meta.url);
 const text = (path) => readFileSync(new URL(path, root), 'latin1');
 const SRC3 = text('Benchmark/CIICompare/SOURCE 3.CII');
+const TGT31 = text('Benchmark/CIICompare/TARGET 3-1.CII');
 const RMS = text('fixtures/ciifr-property-transfer/RMS-BLOW-1.step10.cii');
 const T = text('Benchmark/T.CII');
 const sha = (t) => createHash('sha256').update(t, 'latin1').digest('hex');
@@ -94,7 +96,7 @@ test('displacements: SOURCE 3 self-pair 0 rows (presence + 54 values compared); 
   const { rep } = await report(SRC3, edited);
   assert.deepEqual(familyRows(rep, 'Displacements').map(row), [
     ['Displacement D1 DX', OUTCOME.CHANGED, '-20', '-25', '-5'],
-    ['Displacement D2 DY', OUTCOME.CHANGED, '9999.99 (not set)', '3', '-9996.99']]);
+    ['Displacement D2 DY', OUTCOME.CHANGED, '9999.99 (not set)', '3', '']]); // no delta against "not set" (review N3)
   assert.match(familyRows(rep, 'Displacements')[0].sourceWitness, /^DISPLMNT record 1 slot 1 \(element 15440->15450\), CII lines \d+-\d+$/);
   assert.deepEqual([familyRows(rep, 'Displacements')[0].sourceKey, familyRows(rep, 'Displacements')[0].targetKey], ['node 15450', 'node 15450']);
   assert.equal(rep.counts.Displacements.compared, 55);
@@ -185,4 +187,40 @@ test('a family that cannot be read is BLOCKED on the side that cannot be read; t
   assert.ok(rep.limitations.some((l) => l.startsWith('Hangers, nozzles and equipment (note 6.2 row 10) are not compared yet')));
   assert.ok(!rep.limitations.some((l) => /^Displacements, forces, hangers/.test(l)));
   assert.deepEqual([rep.counts.Displacements.compared, rep.counts.Forces.compared], [0, 0]);
+});
+
+// ---- Review round 1 (PR #335) ----
+test('review S1: SOURCE 3 against TARGET 3-1 (no node pairs): both records "not mapped", named in the count, listed as not compared', async () => {
+  const { rep } = await report(SRC3, TGT31);
+  assert.deepEqual(rep.counts.Displacements, { compared: 0, same: 0, changed: 0, onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 2 });
+  assert.deepEqual(familyRows(rep, 'Displacements').map((r) => [r.property, r.outcome, r.sourceKey, r.targetKey]).sort(), [
+    ['Displacement record (node not mapped)', OUTCOME.NOT_MAPPED, '', 'node 9200'],
+    ['Displacement record (node not mapped)', OUTCOME.NOT_MAPPED, 'node 15450', '']]);
+  assert.ok(familySummary(rep).split(' · ').includes('Displacements 0 (+2 not mapped)'), 'never a bare "Displacements 0"');
+  const listed = (filter) => familyRows(rep, 'Displacements').filter(OUTCOME_FILTERS[filter]).length;
+  assert.deepEqual([listed('differences'), listed('notCompared'), listed('held'), listed('all')], [0, 2, 0, 2]);
+});
+test('review S1: the counts line and filters of the older families are unchanged', () => {
+  const counts = (o) => ({ compared: 0, same: 0, changed: 0, onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 0, ...o });
+  const rep = { counts: { Restraints: counts({ changed: 1, held: 2 }), Bends: counts({ notCompared: 'BLOCKED: x' }),
+    'Not compared': counts({ notMapped: 3, onlyInSource: 1 }) } };
+  assert.equal(familySummary(rep), 'Restraints 1 (+2 held) · Bends not compared (BLOCKED) · Not compared 4');
+  const r = (family, outcome) => ({ family, outcome });
+  assert.deepEqual([r('Restraints', 'changed'), r('Restraints', 'held'), r('Not compared', 'not mapped'), r('Forces', 'not mapped')]
+    .map((x) => Object.keys(OUTCOME_FILTERS).filter((k) => OUTCOME_FILTERS[k](x)).join(',')),
+  ['differences,all', 'held,all', 'notCompared,all', 'notCompared,all']);
+});
+test('review N1: values in a slot whose node is 0 block the family (never read as nothing)', () => {
+  const e = rmsElements[9];
+  const add = (section, rows) => makeSyntheticPair(RMS, [{ kind: 'AUX_RECORD_ADD', section, element: e.number, rows }]).text;
+  const clean = readAuxRecords(add('DISPLMNT', record(Number(e.to))), 'DISPLMNT');
+  assert.deepEqual([clean.state, clean.code], ['READ', null]);
+  const hidden = readAuxRecords(add('DISPLMNT', record(Number(e.to), 0, { '2:1': [5, 9999.99, 9999.99, 9999.99, 9999.99, 9999.99] })), 'DISPLMNT');
+  assert.deepEqual([hidden.state, hidden.code], ['BLOCKED', 'DISPLMNT_UNUSED_SLOT_HAS_VALUES']);
+  // Forces: the empty value is 0, so 0 is clean and 9999.99 in an unused slot is not.
+  assert.deepEqual(readAuxRecords(add('FORCMNT', record(Number(e.to), 0, {}, 0)), 'FORCMNT').code, null);
+  const forces = readAuxRecords(add('FORCMNT', record(Number(e.to), 0, { '2:9': [0, 0, 0, 0, 0, 1] }, 0)), 'FORCMNT');
+  assert.deepEqual([forces.state, forces.code], ['BLOCKED', 'FORCMNT_UNUSED_SLOT_HAS_VALUES']);
+  // A record whose both nodes are 0 and whose values are empty holds nothing: read, no node record.
+  assert.equal(nodeVectorRecords(readAuxRecords(add('DISPLMNT', record(0)), 'DISPLMNT')).size, 0);
 });
