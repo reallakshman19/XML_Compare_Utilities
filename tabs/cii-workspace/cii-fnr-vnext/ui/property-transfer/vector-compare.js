@@ -59,7 +59,7 @@ function valueItems(label, s, t, base) {
 }
 
 /**
- * Compare family `kind` (DISPLMNT or FORCMNT) between the two reads.
+ * Compare family `kind` (DISPLMNT, FORCMNT or EQUIPMNT) between the two reads.
  * input: kind, family (report family name), pairs (Map SOURCE node -> TARGET node, map.js nodeCorrespondence),
  *        sourceRead / targetRead (readAuxRecords results), statusOf(sourceNode) -> the map status text shown on the row.
  * output: { items: report rows with outcome (same rows included, for the counts), blocked: null | { family, state, reason } }.

@@ -368,7 +368,8 @@ export async function buildCompareReport(input, options = {}) {
   // Hanger presence and count are the engine's rows (above); the field rows are counted apart so no hanger row counts twice.
   let hangerFieldsCompared = 0;
   const sourceMiscel = readMiscelRecords(sourceText), targetMiscel = readMiscelRecords(targetText);
-  // A BLOCKED read always holds a record (a file with no nozzle and no hanger is READ without reading MISCEL_1 further).
+  // A file with no nozzle and no hanger is READ without reading MISCEL_1 further; a BLOCKED read has records, or a CONTROL row
+  // whose counts cannot be read (then nothing shows there are none, so both families are named BLOCKED).
   const nozzleBlock = sourceMiscel.state !== 'READ' ? 'SOURCE ' + sourceMiscel.code
     : targetMiscel.state !== 'READ' ? 'TARGET ' + targetMiscel.code : null;
   const takeNodeItems = (family, items, counted) => {
@@ -394,6 +395,7 @@ export async function buildCompareReport(input, options = {}) {
       const ev = doc.hangerEvidence || {};
       if (ev.status !== 'QUALIFIED') return side + ' HANGER_FIELDS_ENGINE_NOT_QUALIFIED (' + (ev.status || 'no hanger evidence') + ')';
       if (!HANGER_FIELD_LAYOUTS.has(ev.layout)) return side + ' HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS (' + ev.layout + ')';
+      // Defensive last check: with the layout check above, no measured or probed file reaches it (review round 1 S2).
       if ((ev.nodes || []).map(String).join('|') !== read.hangerNodes.join('|')) return side + ' HANGER_FIELDS_ENGINE_NODES_DIFFER';
     }
     return null;

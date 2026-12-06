@@ -415,17 +415,25 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   nozzles and hanger fields BLOCKED with a code (`MISCEL_ROW_COUNT_MISMATCH`, `MISCEL_ROW_UNREADABLE`,
   `MISCEL_NOZZLE_NODE_UNREADABLE`, `MISCEL_HANGER_NODE_UNREADABLE`, `MISCEL_CONTROL_COUNT_UNREADABLE`,
   `MISCEL_VERSION_NOT_MEASURED`). A file with no nozzle and no hanger holds no record (MISCEL_1 is not read further).
+  The row count is computed from the CONTROL counts and checked before anything is read, so a corrupted count is refused
+  with `MISCEL_ROW_COUNT_MISMATCH`, never built (review round 1 S1). The section marker is read with any spacing, as the
+  engine reads it. The nozzle-only layout (NUMNOZ > 0, NOHGRS = 0) is inferred, not measured: no CAESAR file holds nozzles
+  without hangers, but all 25 files with NOHGRS = 0 hold RRMAT + the 4 run-option rows only, and any other layout fails on
+  the row count.
 - **EQUIPMNT (`aux-records.js`):** reached by ELEMENTS row 14 field 2, count in CONTROL row 3 field 0, with the custody of
   §6.2.2 (CONTROL count, unique pointer, no unreferenced record). A record is 6 rows of 6, 6, 5, 6, 6, 5 = 34 numbers;
   value 1 is a node at one end of the owning element (TO in 5 of the 6 measured records, FROM in 1), so equipment is owned
-  by node, like displacements, and a node of 0 is unreadable.
+  by node, like displacements, and a node of 0 is unreadable. A node that is not an end of the owning element means the
+  layout was misread: the family is BLOCKED (`EQUIPMNT_NODE_NOT_ELEMENT_END`, review round 1 N1).
 - **Hangers (no engine change needed):** presence and record count at a node stay the engine's rows
   (`cii-workspace-hanger.js`, IHGRNODE custody), now shown as the Hangers family; the engine's hanger BLOCKED state is
   named. The 21 fields of each hanger (HGRDAT 11, TAG, GUID, IHGRFREE 1-4, IHGRNUM, IHGRTABLE, IHGRSHORT, IHGRCN) are
   compared per mapped node, TAG and GUID as text, without a presence row of their own. They are compared only when the
   engine read the hangers in the CAESAR layout (`CAESAR_SYNCHRONIZER_IHGRNODE_FIRST`, or `MULTIPLE_LAYOUTS_SAME_IHGRNODE`)
   with the same nodes as the reader; otherwise the fields are BLOCKED and named (`HANGER_FIELDS_ENGINE_NOT_QUALIFIED`,
-  `HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS`, `HANGER_FIELDS_ENGINE_NODES_DIFFER`).
+  `HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS`, `HANGER_FIELDS_ENGINE_NODES_DIFFER`). The layout check matters on CAESAR-accepted
+  files: with blank TAG and GUID rows the engine's other layout can land on IHGRTABLE and see a hanger at another node
+  (tested); the nodes check is a defensive last check.
 - **Compare (`vector-compare.js` `compareNodeRecords`):** as §6.2.3, per node pair of the map: presence (nozzles,
   equipment), then one row per changed value; more than one record at a node on a side is held, a record at an unpaired
   node is "not mapped". Nozzle and equipment values are labelled by place ("Nozzle row 2 field 3", "Equipment row 1
@@ -856,7 +864,9 @@ Each step follows the usual cycle:
   EQUIPMNT 6 rows by element pointer; v11 only). The engine's hanger rows shown as the Hangers family, its BLOCKED state
   named; hanger fields compared when the engine read the same IHGRNODE; nozzles and equipment compared per mapped node
   (`compareNodeRecords`). G3 closed; the stale EF-05 hanger `PARSE_ERROR` line corrected. Synthetic generator: EQUIPMNT
-  records, MISCEL_SET (nozzle and hanger rows, CONTROL NUMNOZ / NOHGRS), RENUMBER aux moves their nodes.
+  records, MISCEL_SET (nozzle and hanger rows, CONTROL NUMNOZ / NOHGRS), RENUMBER aux moves their nodes. Review round 1
+  (PR #336): row count checked before the plan (S1), engine-layout guards tested (S2), equipment node must be an end of
+  its element (N1), section marker with any spacing (N2), nozzle-only layout stated as inferred (N5).
 - **2.6 (5 Dec 2026, M2b-3):** displacement and force layouts measured (§6.2.3: 20 lines, 2 node slots of 9 vectors x 6,
   v11 = v14) and compared per mapped node from exact records (`vector-compare.js`); pairing held when a node has more than
   one record on a side; records at unpaired nodes "not mapped"; slot 2 compared like slot 1 (Owner, 5 Dec); force values

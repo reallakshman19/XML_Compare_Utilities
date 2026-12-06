@@ -80,9 +80,11 @@ export const AUX_LAYOUT = Object.freeze({
   FORCMNT: family({ section: 'FORCMNT', noun: 'Force', family: 'Forces', pointerRow: 12, pointerField: 5, controlRow: 1,
     controlField: 5, versions: { 11: VECTOR_SHAPE, 14: VECTOR_SHAPE }, nodeSlots: 2, slotValues: SLOT_VALUES, slotRows: VECTOR_SLOT_ROWS,
     emptyValue: 0 }),
-  // One slot, whose node must be set (no record with node 0 was measured).
+  // One slot, whose node must be set (no record with node 0 was measured) and must be an end of the owning element (measured:
+  // TO 5 times, FROM once; review round 1 N1: another node means the layout was misread, so the family is BLOCKED).
   EQUIPMNT: family({ section: 'EQUIPMNT', noun: 'Equipment', family: 'Equipment', pointerRow: 14, pointerField: 2, controlRow: 3,
-    controlField: 0, versions: { 11: EQUIPMENT_SHAPE }, nodeSlots: 1, slotValues: 34, slotRows: EQUIPMENT_SHAPE.length, nodeRequired: true }),
+    controlField: 0, versions: { 11: EQUIPMENT_SHAPE }, nodeSlots: 1, slotValues: 34, slotRows: EQUIPMENT_SHAPE.length, nodeRequired: true,
+    nodeAtElementEnd: true }),
 });
 
 /** Families with no record in any public file: their layout is not measured, so their presence is reported, never compared.
@@ -184,6 +186,9 @@ function bindRecords(blocks, rows, layout, shape, prefix, conflicts, controlCoun
     const nodesOk = !layout.nodeSlots || Array.from({ length: layout.nodeSlots }, (_, k) => values?.[k * layout.slotValues])
       .every((n) => Number.isSafeInteger(n) && (layout.nodeRequired ? n > 0 : n >= 0));
     if (!values || !nodesOk) { conflict(conflicts, prefix + '_RECORD_UNREADABLE', { element: block.number, pointer: p }); continue; }
+    if (layout.nodeAtElementEnd && ![block.from, block.to].includes(String(values[0]))) {
+      conflict(conflicts, prefix + '_NODE_NOT_ELEMENT_END', { element: block.number, pointer: p, node: String(values[0]), from: block.from, to: block.to }); continue;
+    }
     // A slot with node 0 is not used, so its values must be the measured empty value (9999.99 displacement, 0 force):
     // anything else would be data read as nothing (review N1), so the family is BLOCKED.
     const sv = layout.slotValues;

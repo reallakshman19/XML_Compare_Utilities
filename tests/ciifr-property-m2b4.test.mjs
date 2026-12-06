@@ -114,6 +114,8 @@ test('EQUIPMNT: read by element pointer (row 14 field 2), node at value 1; node 
   assert.deepEqual([r.state, r.recordCount, r.byElement.get(E1.number).values.length], ['READ', 1, 34]);
   const [e] = nodeVectorRecords(r).get(String(E1.to));
   assert.deepEqual([e.values.length, e.values.slice(0, 5)], [33, [1, 2, 3, 4, 5]]);
+  // The witness spans the record's own 6 rows (not a displacement slot's 10).
+  assert.deepEqual([e.lines[1] - e.lines[0], e.lines], [5, r.byElement.get(E1.number).rowLines.filter((_, k) => k === 0 || k === 5)]);
   assert.equal(readAuxRecords(withRecords(RMS, { equip: [[E1.number, equipment(0)]] }), 'EQUIPMNT').code, 'EQUIPMNT_RECORD_UNREADABLE');
   assert.equal(readAuxRecords(setControl(BASE, 3, 0, 2), 'EQUIPMNT').code, 'EQUIPMNT_CONTROL_COUNT_MISMATCH');
   assert.equal(readAuxRecords(setControl(T, 3, 0, 1), 'EQUIPMNT').code, 'EQUIPMNT_VERSION_NOT_MEASURED');
@@ -188,6 +190,45 @@ test('hanger fields refused when the engine cannot read the hangers (node not in
   assert.ok(rep.limitations.some((l) => /^Hangers not compared for these files \(BLOCKED: hanger fields: TARGET HANGER_FIELDS_ENGINE_NOT_QUALIFIED \(PARSE_ERROR\)\)/.test(l)));
   assert.ok(rep.limitations.some((l) => /^Hangers not compared for these files \(BLOCKED(\)|:(?! hanger fields))/.test(l)));
   assert.match(rep.counts.Hangers.notCompared, /^BLOCKED/);
+});
+// Review round 1 (PR #336), S2: the engine and the reader must speak of the same hangers. Blank TAG and GUID rows (accepted
+// by CAESAR) let the engine's INPUTXML candidate land on IHGRTABLE; the reader keeps the CAESAR layout.
+const blankHanger = (node, set = {}) => hanger(node, { tag: '', guid: '', table: Number(E2.to), ...set });
+test('review S2: engine hangers in another layout (INPUTXML, at a different node) leave the hanger fields BLOCKED, named', async () => {
+  const other = withRecords(RMS, { hangers: [blankHanger(99999)] });
+  const ev = (await intakeCiiWorkspaceDocument(bytes(other), 'o.cii', { side: 'TARGET' })).hangerEvidence;
+  assert.deepEqual([ev.status, ev.layout === 'CAESAR_SYNCHRONIZER_IHGRNODE_FIRST' || ev.layout === 'MULTIPLE_LAYOUTS_SAME_IHGRNODE', [...ev.nodes]],
+    ['QUALIFIED', false, [String(E2.to)]]);
+  assert.deepEqual([...readMiscelRecords(other).hangers.keys()], ['99999']);
+  const rep = await report(RMS, other);
+  assert.ok(rep.limitations.some((l) => l.startsWith('Hangers not compared for these files (BLOCKED: hanger fields: TARGET HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS')));
+  // No field row of a hanger the engine does not see: only the engine's own presence and count rows are listed.
+  assert.ok(rowsOf(rep, 'Hangers').every((r) => ['Hanger presence', 'Hanger record count at node'].includes(r.property)));
+});
+test('review S2: two engine layouts that agree on IHGRNODE (MULTIPLE_LAYOUTS_SAME_IHGRNODE) let the hanger fields be compared', async () => {
+  const a = withRecords(RMS, { hangers: [blankHanger(E2.to)] });
+  const b = withRecords(RMS, { hangers: [blankHanger(E2.to, { hgrdat: [0, 25, 0, 0, 3, 0, 0, 9999.99, 1, 0, 0] })] });
+  const ev = (await intakeCiiWorkspaceDocument(bytes(a), 'a.cii', { side: 'SOURCE' })).hangerEvidence;
+  assert.deepEqual([ev.status, ev.layout, [...ev.nodes]], ['QUALIFIED', 'MULTIPLE_LAYOUTS_SAME_IHGRNODE', [String(E2.to)]]);
+  const rep = await report(a, b);
+  assert.deepEqual(rowsOf(rep, 'Hangers').map(row), [['Hanger cold load', OUTCOME.CHANGED, '0', '3', '3']]);
+  assert.equal(rep.counts.Hangers.notCompared, undefined);
+});
+test('review S1, N2: a huge CONTROL count is refused with a code before anything is built; any marker spacing reads', () => {
+  for (const field of [1, 2]) {
+    const t0 = Date.now(), m = readMiscelRecords(setControl(BASE, 0, field, 1000000000));
+    assert.deepEqual([m.state, m.code, m.conflicts[0].expected > 1e9], ['BLOCKED', 'MISCEL_ROW_COUNT_MISMATCH', true]);
+    assert.ok(Date.now() - t0 < 2000, 'refused at once, not after building a plan of 10^9 records');
+  }
+  const spaced = BASE.replace(/^#\$ MISCEL_1/m, '#$  miscel_1').replace(/^#\$ CONTROL/m, '  #$   CONTROL');
+  assert.notEqual(spaced, BASE);
+  const m = readMiscelRecords(spaced), base = readMiscelRecords(BASE);
+  assert.deepEqual([m.state, [...m.nozzles.keys()], m.hangerNodes], ['READ', [...base.nozzles.keys()], base.hangerNodes]);
+});
+test('review N1: an equipment node must be an end of its owning element (FROM or TO), else BLOCKED', () => {
+  assert.equal(readAuxRecords(withRecords(RMS, { equip: [[E1.number, equipment(E1.from)]] }), 'EQUIPMNT').state, 'READ');
+  const r = readAuxRecords(withRecords(RMS, { equip: [[E1.number, equipment(E2.to)]] }), 'EQUIPMNT');
+  assert.deepEqual([r.state, r.code, r.conflicts[0].node], ['BLOCKED', 'EQUIPMNT_NODE_NOT_ELEMENT_END', String(E2.to)]);
 });
 test('v14 with a hanger or equipment record: BLOCKED and named, never "0 differences"', async () => {
   const rep = await report(T, setControl(setControl(T, 0, 2, 1), 3, 0, 1));

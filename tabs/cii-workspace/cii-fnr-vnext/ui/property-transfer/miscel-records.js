@@ -52,7 +52,9 @@ function indexLines(text) {
   return out;
 }
 function sectionRows(lines, name, keepBlank) {
-  const at = lines.findIndex((l) => l.text.trim().toUpperCase() === '#$ ' + name);
+  // The section marker as the engine and aux-records.js read it (any spacing, any case; review round 1 N2).
+  const marker = new RegExp('^\\s*#\\$\\s*' + name + '\\s*$', 'i');
+  const at = lines.findIndex((l) => marker.test(l.text));
   if (at < 0) return [];
   const rows = [];
   for (let i = at + 1; i < lines.length && !lines[i].text.trim().startsWith('#$'); i += 1) if (keepBlank || lines[i].text.trim()) rows.push(lines[i]);
@@ -82,6 +84,14 @@ export function readMiscelRecords(text) {
   if (numnoz === 0 && nohgrs === 0) return result();
   if (!MISCEL_VERSIONS.includes(version)) { fail('MISCEL_VERSION_NOT_MEASURED', { version, measured: MISCEL_VERSIONS }); return result(); }
 
+  // The row count the layout needs, from the counts alone, checked before anything is built: a corrupted CONTROL count (13
+  // characters wide, so up to ~10^12) is refused with a code, never a plan of that size (review round 1 S1).
+  const rows = sectionRows(lines, 'MISCEL_1', true);
+  const expected = ceilDiv(numelt, PER_ROW) + NOZZLE_SHAPE.length * numnoz
+    + (nohgrs > 0 ? HANGER_DEFAULTS_SHAPE.length + (PACKED_ARRAYS.length + 1) * ceilDiv(nohgrs, PER_ROW)
+      + (HGRDAT_SHAPE.length + 2 + 1) * nohgrs : 0) + RUN_OPTIONS_SHAPE.length;
+  if (rows.length !== expected) { fail('MISCEL_ROW_COUNT_MISMATCH', { expected, rowCount: rows.length, nozzles: numnoz, hangers: nohgrs }); return result(); }
+
   // The whole section, as the layout lays it out: [block, shape] pairs; a text row is 'T'.
   const plan = [['RRMAT', packedShape(numelt)]];
   for (let k = 0; k < numnoz; k += 1) plan.push(['NOZZLE ' + (k + 1), NOZZLE_SHAPE]);
@@ -92,9 +102,7 @@ export function readMiscelRecords(text) {
     for (const name of PACKED_ARRAYS) plan.push([name, packedShape(nohgrs)]);
   }
   plan.push(['RUN OPTIONS', RUN_OPTIONS_SHAPE]);
-  const rows = sectionRows(lines, 'MISCEL_1', true);
-  const expected = plan.reduce((n, [, shape]) => n + shape.length, 0);
-  if (rows.length !== expected) { fail('MISCEL_ROW_COUNT_MISMATCH', { expected, rowCount: rows.length, nozzles: numnoz, hangers: nohgrs }); return result(); }
+  if (plan.reduce((n, [, shape]) => n + shape.length, 0) !== expected) { fail('MISCEL_PLAN_ROW_COUNT_INTERNAL'); return result(); }
 
   const blocks = new Map(); let at = 0;
   for (const [name, shape] of plan) {
