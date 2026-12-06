@@ -9,7 +9,10 @@
  * M2b-2 (note Rev 2.5): reducers, flanges and allowables are read and compared the same way (version-keyed layouts);
  * expansion joints, uniform loads, wind and offsets have no measured layout, so a file that has any is named, not compared.
  * M2b-3 (note Rev 2.6): displacements and forces are read exactly (node vector records) and compared per mapped node by
- * vector-compare.js. */
+ * vector-compare.js.
+ * M2b-4 (note Rev 2.7): the engine's hanger rows (presence, count at node) are shown as the Hangers family; the hanger record
+ * fields and the nozzles are read exactly from MISCEL_1 (miscel-records.js) and equipment by element pointer (aux-records.js),
+ * and all three are compared per mapped node by vector-compare.js. */
 import { intakeCiiWorkspaceDocument } from '../../../cii-workspace-intake.js';
 import { adaptCiiDocumentToTopologyGraph } from '../../../cii-workspace-topology-adapter.js';
 import { applyCiiNodeCustodyGates } from '../../../cii-workspace-node-custody.js';
@@ -24,7 +27,8 @@ import { NODE_MAP_SCHEMA, STATUS, ELEMENT_STATUS, nodeCorrespondence, readCiiFor
 import { latin1Text } from './report-text.js';
 import { readAuxRecords, presentUnmeasuredFamilies } from './aux-records.js';
 import { compareAuxFamily } from './aux-compare.js';
-import { compareNodeVectors } from './vector-compare.js';
+import { compareNodeVectors, compareNodeRecords, LABEL } from './vector-compare.js';
+import { readMiscelRecords } from './miscel-records.js';
 export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
 export const COMPARE_REPORT_SCHEMA = 'CIIFR.CompareReport.v1';
@@ -35,13 +39,15 @@ export const OUTCOME = Object.freeze({
 // Note 6.2 rows 1-6 and 12 (M2). Engine category -> report family. Row 7 (Bends, M2b-1) is read by aux-records.js.
 export const FAMILY = Object.freeze({
   PROCESS: 'Process', PIPE_SIZE: 'Pipe size and wall', WALL: 'Pipe size and wall', RESTRAINT: 'Restraints',
-  WEIGHT_RIGID: 'Rigids', SIF_TEE: 'SIF & tees', NODE_NAME: 'Node names', GEOMETRY: 'Geometry' });
+  WEIGHT_RIGID: 'Rigids', SIF_TEE: 'SIF & tees', NODE_NAME: 'Node names', GEOMETRY: 'Geometry', HANGER: 'Hangers' });
 export const FAMILY_ORDER = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'SIF & tees',
-  'Node names', 'Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Geometry', 'Not compared']);
+  'Node names', 'Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Hangers', 'Nozzles', 'Equipment', 'Geometry', 'Not compared']);
 // The exact-record families of note 6.2 rows 7, 8 and 11 (aux-records.js key -> report family), in report order.
 const AUX_FAMILIES = Object.freeze([['BEND', 'Bends'], ['REDUCER', 'Reducers'], ['FLANGE', 'Flanges'], ['ALLOWABLE', 'Allowables']]);
-// The node vector families of note 6.2 row 9 (M2b-3): node-owned, compared per mapped node.
-const VECTOR_FAMILIES = Object.freeze([['DISPLMNT', 'Displacements'], ['FORCMNT', 'Forces']]);
+// The node-owned exact-record families of note 6.2 rows 9 and 10 (M2b-3, M2b-4), compared per mapped node.
+const VECTOR_FAMILIES = Object.freeze([['DISPLMNT', 'Displacements'], ['FORCMNT', 'Forces'], ['EQUIPMNT', 'Equipment']]);
+// The engine hanger layouts whose IHGRNODE row is the one miscel-records.js reads (cii-workspace-hanger.js HANGER_LAYOUTS).
+const HANGER_FIELD_LAYOUTS = new Set(['CAESAR_SYNCHRONIZER_IHGRNODE_FIRST', 'MULTIPLE_LAYOUTS_SAME_IHGRNODE']);
 const RESTRAINT_RECORD_SET = 'Qualified restraint numeric record set';
 const RESTRAINT_PAIRING = 'Qualified restraint record pairing';
 // The restraint data rows of note 6.2 row 3 (the engine's other RESTRAINT rows are Writer plan state, not data).
@@ -49,11 +55,13 @@ const RESTRAINT_PROPERTIES = new Set(['Restraint presence', 'Restraint code set'
   'Restraint friction values', 'Restraint direction-cosine set', RESTRAINT_RECORD_SET, RESTRAINT_PAIRING]);
 const ENGINE_NODE_LOCATION = 'Node location (native basis)';
 // Engine capability families (cii-workspace-engineering-delta.js capabilityLimitations) that feed an M2 family.
-const ENGINE_LIMIT_FAMILY = Object.freeze({ restraints: 'Restraints', sifTee: 'SIF & tees' });
+const ENGINE_LIMIT_FAMILY = Object.freeze({ restraints: 'Restraints', sifTee: 'SIF & tees', hangers: 'Hangers' });
 const AUTHORITY = 'CIIFR_NODE_MAP';
 // The limits this report states with every download (note 6.4: "the limitations list").
 export const REPORT_LIMITS = Object.freeze([
-  'Hangers, nozzles and equipment (note 6.2 row 10) are not compared yet (M2b-4).',
+  'Hanger presence and count at a node come from the engine; the fields of each hanger (HGRDAT 11 values, TAG, GUID, IHGRFREE 1-4, IHGRNUM, IHGRTABLE, IHGRSHORT, IHGRCN) are compared per mapped node as stored, TAG and GUID as text. A node with more than one hanger, nozzle or equipment record on one side is held: records are never paired by order.',
+  'Hanger fields are compared only when the engine reads the hangers in the CAESAR layout (IHGRNODE first) with the same nodes; any other layout leaves them not compared (named). The MISCEL_1 run-option rows are not per record and are not compared.',
+  'Nozzle and equipment values are labelled by place in the record (row and field), because no writer names them. Hangers, nozzles and equipment are measured on v11 only: a v14 file with any of them is BLOCKED (named).',
   'Displacements and forces are compared per mapped node, vector by vector (9 vectors of 6 values), as stored; 9999.99 is shown as "not set" and differs from 0. A node with more than one displacement or force record on one side is held: records are never paired by order.',
   'Displacement values are named DX, DY, DZ, RX, RY, RZ (as the 3DC writer stores them); force values are labelled by position (value 1-6), because no writer confirms their order. The second node slot of a record, never filled in a public file, is compared like the first.',
   'Expansion joints, uniform loads, wind and offsets are never compared: no public file has a record of them, so their layout is not measured. A file that has any is named under the limitations.',
@@ -260,7 +268,9 @@ export async function buildCompareReport(input, options = {}) {
     }
     const outcome = !d.changed ? OUTCOME.SAME : /presence$/i.test(d.property) ? presenceOutcome(d) : OUTCOME.CHANGED;
     const item = { family, property: d.property, ...keys, mapStatus, outcome,
-      sourceValue: valueText(d.sourceValue), targetValue: valueText(d.targetValue), delta: deltaText(d.delta),
+      ...(d.category === 'HANGER' && typeof d.sourceValue === 'boolean'   // engine hanger presence: words, as other presence rows
+        ? { sourceValue: d.sourceValue ? 'hanger' : 'no hanger', targetValue: d.targetValue ? 'hanger' : 'no hanger', delta: '' }
+        : { sourceValue: valueText(d.sourceValue), targetValue: valueText(d.targetValue), delta: deltaText(d.delta) }),
       sourceWitness, targetWitness, deltaId: d.deltaId,
       ...(d.evidenceStatus === 'PARTIAL' ? { partial: true } : {}) };
     if (family === 'Restraints') {
@@ -354,6 +364,45 @@ export async function buildCompareReport(input, options = {}) {
     }
     if (result.blocked) auxBlocked.push(result.blocked);
   }
+  // Nozzles and hanger fields (note 6.2 row 10; M2b-4): MISCEL_1 records owned by node, compared per node pair of the map.
+  // Hanger presence and count are the engine's rows (above); the field rows are counted apart so no hanger row counts twice.
+  let hangerFieldsCompared = 0;
+  const sourceMiscel = readMiscelRecords(sourceText), targetMiscel = readMiscelRecords(targetText);
+  // A BLOCKED read always holds a record (a file with no nozzle and no hanger is READ without reading MISCEL_1 further).
+  const nozzleBlock = sourceMiscel.state !== 'READ' ? 'SOURCE ' + sourceMiscel.code
+    : targetMiscel.state !== 'READ' ? 'TARGET ' + targetMiscel.code : null;
+  const takeNodeItems = (family, items, counted) => {
+    for (const item of items) {
+      const compared = item.outcome !== OUTCOME.HELD && item.outcome !== OUTCOME.NOT_MAPPED;
+      bump(family, item.outcome, compared);
+      if (compared && counted) hangerFieldsCompared += 1;
+      if (item.outcome !== OUTCOME.SAME) rows.push(item);
+    }
+  };
+  if (nozzleBlock) auxBlocked.push({ family: 'Nozzles', state: 'BLOCKED', reason: nozzleBlock });
+  else {
+    takeNodeItems('Nozzles', compareNodeRecords({ family: 'Nozzles', noun: 'Nozzle', section: 'MISCEL_1', label: LABEL.NOZZLE },
+      nodePairs, sourceMiscel.nozzles, targetMiscel.nozzles, nodeStatus).items, false);
+  }
+  // Hanger fields: only where the engine's hanger custody read the same IHGRNODE row (layout and nodes), so the field rows
+  // and the engine's presence rows speak of the same hangers.
+  const hangerFieldBlock = (() => {
+    if (nozzleBlock) return nozzleBlock;
+    if (!sourceMiscel.hangerCount && !targetMiscel.hangerCount) return null;
+    for (const [side, doc, read] of [['SOURCE', sourceDocument, sourceMiscel], ['TARGET', targetDocument, targetMiscel]]) {
+      if (!read.hangerCount) continue;
+      const ev = doc.hangerEvidence || {};
+      if (ev.status !== 'QUALIFIED') return side + ' HANGER_FIELDS_ENGINE_NOT_QUALIFIED (' + (ev.status || 'no hanger evidence') + ')';
+      if (!HANGER_FIELD_LAYOUTS.has(ev.layout)) return side + ' HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS (' + ev.layout + ')';
+      if ((ev.nodes || []).map(String).join('|') !== read.hangerNodes.join('|')) return side + ' HANGER_FIELDS_ENGINE_NODES_DIFFER';
+    }
+    return null;
+  })();
+  if (hangerFieldBlock) auxBlocked.push({ family: 'Hangers', state: 'BLOCKED', reason: 'hanger fields: ' + hangerFieldBlock });
+  else {
+    takeNodeItems('Hangers', compareNodeRecords({ family: 'Hangers', noun: 'Hanger', section: 'MISCEL_1', label: LABEL.HANGER,
+      presence: false }, nodePairs, sourceMiscel.hangers, targetMiscel.hangers, nodeStatus).items, true);
+  }
   // Families without a measured layout: a file that has any record of them is named, never "0 differences".
   const unmeasured = new Map();
   for (const [side, text] of [['SOURCE', sourceText], ['TARGET', targetText]]) {
@@ -428,9 +477,11 @@ export async function buildCompareReport(input, options = {}) {
     engine: { schema: deltas.schema, comparedPropertyCount: deltas.summary?.comparedPropertyCount ?? null,
       correspondenceIdentity: correspondence.correspondenceIdentity },
     // The engine's count plus the properties this report compares itself from the exact records (bends, reducers,
-    // flanges, allowables, displacements, forces; held and not-mapped records are not counted); null (never a plausible-looking total) when the engine gives no count.
+    // flanges, allowables, displacements, forces, equipment, nozzles, hanger fields; held and not-mapped records are not counted;
+    // the engine's own hanger rows are already in its count); null (never a plausible-looking total) when the engine gives no count.
     comparedPropertyCount: Number.isFinite(deltas.summary?.comparedPropertyCount)
-      ? deltas.summary.comparedPropertyCount + [...AUX_FAMILIES, ...VECTOR_FAMILIES].reduce((n, [, family]) => n + counts[family].compared, 0) : null,
+      ? deltas.summary.comparedPropertyCount + [...AUX_FAMILIES, ...VECTOR_FAMILIES].reduce((n, [, family]) => n + counts[family].compared, 0)
+        + counts.Nozzles.compared + hangerFieldsCompared : null,
     counts, rows, limitations: [...familyLimits.map((l) => l.family + ' not compared for these files (' + l.state +
       (l.reason ? ': ' + l.reason : '') + ').'), ...REPORT_LIMITS],
   };

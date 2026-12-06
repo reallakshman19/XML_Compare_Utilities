@@ -1,8 +1,8 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.6** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.7** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is built with this revision.
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -276,7 +276,7 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 | 7 | Bends | element | radius, type, angle 1-3, node 1-3, miter points, fitting thickness, K-factor and the three trailing fields, as stored (§6.2.1) | yes (M2b-1): the BEND record reached through each mapped element's pointer, read exactly by `aux-records.js` (not the shared parser, §6.2.1) |
 | 8 | Reducers, flanges, expansion joints | element | per-record values | reducers and flanges: yes (M2b-2, §6.2.2); expansion joints: **never compared** (no public record, layout not measured): a file that has any is named |
 | 9 | Displacements, forces/moments | node | per vector (9 vectors of 6 values) | compared from exact records since Revision 2.6 (§6.2.3); EF-05, BM2, RMS have none |
-| 10 | Hangers, nozzles, equipment | node | per record | **gap G3**: hangers `PARSE_ERROR` on EF-05 (CONTROL/MISCEL_1 custody), so the family is blocked |
+| 10 | Hangers, nozzles, equipment | node | per record | compared since Revision 2.7 (§6.2.4): hanger presence and count from the engine, hanger fields, nozzles and equipment from exact records; EF-05, BM2, RMS have none (the engine reads their hangers as QUALIFIED, 0 hangers: the earlier `PARSE_ERROR` no longer happens on main) |
 | 11 | Allowables, uniform loads, wind, offsets | element | per record | allowables: yes (M2b-2, §6.2.2); uniform loads, wind, offsets: **never compared** (no public record, layout not measured): a file that has any is named |
 | 12 | Geometry | node / element | node position, element length/vector | yes: GEOMETRY. Shown for information; never transferred |
 
@@ -399,6 +399,43 @@ TEXPECTED-PARTIALLLYDONE.CII too). EF-05, BM2 and RMS-BLOW-1 have none, so their
   is not, because no public file fills it (named in the report's limits).
 - **Never used:** `parser/sections/forces.js`, which keeps only the largest force row per node.
 
+### 6.2.4 Hanger, nozzle and equipment records (measured 5 Dec 2026, M2b-4)
+Measured on the CAESAR-written files BM_CII_SOURCE (1 hanger, in XCU), and 1001-P (3 hangers, 4 equipment) and
+AML-78-SYS_007 (2 nozzles, 2 hangers, 2 equipment), both in the public 3DC benchmarks (read locally, not copied into XCU);
+all v11. No public file can be mapped with them (not mm, or the map refuses), and no v14 file holds any, so the report is
+tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR files.
+- **MISCEL_1 (`miscel-records.js`), rows in order, blank rows kept:** RRMAT ceil(NUMELT / 6) rows of 6; per nozzle (CONTROL
+  NUMNOZ) 4 rows of 6, 6, 4, 4 numbers, value 1 the nozzle's node; if CONTROL NOHGRS > 0: 2 default rows (6, 5), IHGRNODE
+  packed 6 a row (the node of each hanger, in order), per hanger HGRDAT 6 + 5 numbers, TAG (text), GUID (text), then
+  IHGRFREE 1 row of 4 per hanger, then IHGRNUM, IHGRTABLE, IHGRSHORT, IHGRCN packed; last 4 run-option rows (6, 6, 6, 1).
+  The 3DC writer `cii2019_hanger_miscel_control.py` builds and reads the hanger block the same way, row for row, and names
+  the 11 HGRDAT values (stiffness, load variation, rigid support, available space, cold load, hot load, operating load,
+  max travel, multiple load cases, hardware weight, constant-effort load). The exact row count is required; a row not of
+  its shape, a node not a whole number > 0, an unreadable CONTROL count or a version other than v11 with records makes
+  nozzles and hanger fields BLOCKED with a code (`MISCEL_ROW_COUNT_MISMATCH`, `MISCEL_ROW_UNREADABLE`,
+  `MISCEL_NOZZLE_NODE_UNREADABLE`, `MISCEL_HANGER_NODE_UNREADABLE`, `MISCEL_CONTROL_COUNT_UNREADABLE`,
+  `MISCEL_VERSION_NOT_MEASURED`). A file with no nozzle and no hanger holds no record (MISCEL_1 is not read further).
+- **EQUIPMNT (`aux-records.js`):** reached by ELEMENTS row 14 field 2, count in CONTROL row 3 field 0, with the custody of
+  §6.2.2 (CONTROL count, unique pointer, no unreferenced record). A record is 6 rows of 6, 6, 5, 6, 6, 5 = 34 numbers;
+  value 1 is a node at one end of the owning element (TO in 5 of the 6 measured records, FROM in 1), so equipment is owned
+  by node, like displacements, and a node of 0 is unreadable.
+- **Hangers (no engine change needed):** presence and record count at a node stay the engine's rows
+  (`cii-workspace-hanger.js`, IHGRNODE custody), now shown as the Hangers family; the engine's hanger BLOCKED state is
+  named. The 21 fields of each hanger (HGRDAT 11, TAG, GUID, IHGRFREE 1-4, IHGRNUM, IHGRTABLE, IHGRSHORT, IHGRCN) are
+  compared per mapped node, TAG and GUID as text, without a presence row of their own. They are compared only when the
+  engine read the hangers in the CAESAR layout (`CAESAR_SYNCHRONIZER_IHGRNODE_FIRST`, or `MULTIPLE_LAYOUTS_SAME_IHGRNODE`)
+  with the same nodes as the reader; otherwise the fields are BLOCKED and named (`HANGER_FIELDS_ENGINE_NOT_QUALIFIED`,
+  `HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS`, `HANGER_FIELDS_ENGINE_NODES_DIFFER`).
+- **Compare (`vector-compare.js` `compareNodeRecords`):** as §6.2.3, per node pair of the map: presence (nozzles,
+  equipment), then one row per changed value; more than one record at a node on a side is held, a record at an unpaired
+  node is "not mapped". Nozzle and equipment values are labelled by place ("Nozzle row 2 field 3", "Equipment row 1
+  field 6"; the node is field 1), because no writer names them. The run-option rows are not per record and are not
+  compared. They all add to "properties compared"; the engine's hanger rows are counted once.
+- **3DC writer finding (reported to the Owner, not posted):** current `inputxml_to_cii2019.py` outputs write blank TAG
+  and GUID rows and no IHGRNODE row where either engine layout expects it (engine `HANGER_IHGRNODE_LAYOUT_UNRESOLVED`;
+  reader `MISCEL_ROW_COUNT_MISMATCH`), and a CONTROL EQUIPMNT count of 4 with no EQUIPMNT rows. Both readers refuse
+  these files; the fix belongs in 3DC.
+
 ### 6.3 Row outcome
 - `same` · `changed` (SOURCE -> TARGET values, and the numeric Δ) · `only in SOURCE` · `only in TARGET` · `not mapped` (the owner node or element has no pair).
 - Numbers compare as stored values (same units, §5.1), with the existing engine's absolute tolerance: 1e-9 for values
@@ -428,6 +465,8 @@ TEXPECTED-PARTIALLLYDONE.CII too). EF-05, BM2 and RMS-BLOW-1 have none, so their
 - **Displacements, forces (Revision 2.6, M2b-3):** compared per mapped node (§6.2.3): presence, then every value of the 9
   vectors; held when a node has more than one record on a side; "not mapped" when the node has no pair. They add to
   "properties compared".
+- **Hangers, nozzles, equipment (Revision 2.7, M2b-4):** compared per mapped node the same way (§6.2.4); hanger presence
+  and count are the engine's rows, the hanger fields have no presence row of their own. They add to "properties compared".
 - **How the report is computed (Revision 2.2, M2):** the map is handed to the existing engine as its correspondence
   (`report.js` `mapToCorrespondence`: one LOCKED node row per used map pair; one HIGH element row per mapped or reversed
   element, matched by record number and FROM->TO). The engine's own steps then run unchanged: node custody gates,
@@ -582,7 +621,7 @@ TEXPECTED-PARTIALLLYDONE.CII too). EF-05, BM2 and RMS-BLOW-1 have none, so their
     - every other file: the same elements and nodes.
   - Kept as a warning, not an error: an all-OD-0 file is still read; the warning tells the user why sizes are missing.
 - **G2** Same-place ambiguity at 7 mm: closed by rule (b), §5.3.
-- **G3** Families not compared: hangers (blocked on EF-05), nozzles, equipment (M2b-4); expansion joints, uniform loads, wind and offsets are never compared (layout not measured, named when present). Bends: compared since M2b-1 (§6.2.1); reducers, flanges, allowables since M2b-2 (§6.2.2); displacements and forces since M2b-3 (§6.2.3).
+- **G3** Closed in Revision 2.7: hangers, nozzles and equipment compared since M2b-4 (§6.2.4; the hanger `PARSE_ERROR` once seen on EF-05 no longer happens on main, so no engine change was needed). Expansion joints, uniform loads, wind and offsets are never compared (layout not measured, named when present). Bends: compared since M2b-1 (§6.2.1); reducers, flanges, allowables since M2b-2 (§6.2.2); displacements and forces since M2b-3 (§6.2.3). Still open: none of the row 10 families is measured on v14 (a v14 file with any is BLOCKED, named).
 - **G4** Process and rigid differences produce no transfer operation unless the review input selects them. The review input is to be built from the user's picks. The writers exist (Writer 1B writes rigid weight too).
 - **G5** Closed in review round 1: the rigid-weight writer is Writer 1B (`WEIGHT_RIGID | Rigid weight`); only the review input is missing (G4).
 - **G6** The Property Transfer tab's version gate (v14 only).
@@ -813,6 +852,11 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **2.7 (6 Dec 2026, M2b-4):** hanger, nozzle and equipment layouts measured (§6.2.4: MISCEL_1 nozzle and hanger blocks,
+  EQUIPMNT 6 rows by element pointer; v11 only). The engine's hanger rows shown as the Hangers family, its BLOCKED state
+  named; hanger fields compared when the engine read the same IHGRNODE; nozzles and equipment compared per mapped node
+  (`compareNodeRecords`). G3 closed; the stale EF-05 hanger `PARSE_ERROR` line corrected. Synthetic generator: EQUIPMNT
+  records, MISCEL_SET (nozzle and hanger rows, CONTROL NUMNOZ / NOHGRS), RENUMBER aux moves their nodes.
 - **2.6 (5 Dec 2026, M2b-3):** displacement and force layouts measured (§6.2.3: 20 lines, 2 node slots of 9 vectors x 6,
   v11 = v14) and compared per mapped node from exact records (`vector-compare.js`); pairing held when a node has more than
   one record on a side; records at unpaired nodes "not mapped"; slot 2 compared like slot 1 (Owner, 5 Dec); force values
