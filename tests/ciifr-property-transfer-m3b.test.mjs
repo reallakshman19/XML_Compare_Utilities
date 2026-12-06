@@ -195,7 +195,8 @@ test('node numbers inside a hanger are compared through the map: a renumbered TA
   assert.deepEqual(a.result.rows.filter((r) => r.family === 'Hangers' || r.family === 'Nozzles').map((r) => r.property), []);
   // TARGET still names the SOURCE numbers (no such node in TARGET): "changed", and the SOURCE number is never copied over.
   const stale = withRecords(moved, { nozzles: [nozzle(at(E1.to), Number(E1.from))], hangers: [{ ...hanger(at(E2.to)), tag: 'H' + E2.to, guid: 'G' + E2.to, free: [Number(E1.from), 0, 0, 0], cn: Number(E1.from) }] });
-  const b = await transfer(S, stale);
+  // Restraints left out: the synthetic RENUMBER keeps the restraint nodes, so M4a would add those restraints (not this test's point).
+  const b = await transfer(S, stale, { families: ALL.filter((f) => f !== 'Restraints') });
   assert.deepEqual(b.result.rows.filter((r) => r.family === 'Hangers').map((r) => [r.property, r.state, r.reason]).sort(), [
     ['Hanger IHGRCN', 'NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD], ['Hanger IHGRFREE 1', 'NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD]]);
   assert.deepEqual(b.result.rows.filter((r) => r.family === 'Nozzles').map((r) => [r.property, r.reason]), [['Nozzle row 1 field 2', 'NO_WRITER_FAMILY']]);

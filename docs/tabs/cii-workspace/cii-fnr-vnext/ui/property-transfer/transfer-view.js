@@ -14,7 +14,24 @@ const LIST_LIMIT = 500;
 export const REASON_TEXT = Object.freeze({
   UNTICKED: 'unticked', RESTRAINT_GROUP_UNTICKED: 'another row of this restraint was unticked (a restraint is written whole)',
   NO_WRITER_FAMILY: 'this family is compared, not written, in this step', GEOMETRY_NEVER_WRITTEN: 'geometry is never written',
-  ONLY_IN_TARGET_M4: 'removing what is only in TARGET comes in step M4', STRUCTURAL_M4: 'adds or removes a record (step M4)',
+  ONLY_IN_TARGET_M4: 'removing what is only in TARGET comes in a later step (restraints: tick "remove restraints only TARGET has")',
+  STRUCTURAL_M4: 'adds or removes a record (a later M4 step)',
+  // M4a: restraints added into, or removed from, TARGET's existing restraint blocks (the engine's codes, in words)
+  REMOVAL_NOT_CHOSEN: 'only TARGET has this restraint: tick "remove restraints only TARGET has" to remove it',
+  RESTRAINT_SLOT_MUTATION_AUTHORITY_REQUIRED: 'the engine did not qualify adding or removing this restraint',
+  RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET has no single restraint block at this node to hold it '
+    + '(a new restraint block is a later M4 step)',
+  RESTRAINT_TARGET_FREE_SLOT_REQUIRED: 'the restraint block at this node in TARGET has no free slot',
+  RESTRAINT_SLOT_CREATE_SOURCE_RECORD_AMBIGUOUS: 'which SOURCE restraint is the new one is not clear',
+  RESTRAINT_SLOT_CREATE_SOURCE_RECORD_NOT_QUALIFIED: 'the SOURCE restraint cannot be copied (it has a TAG or GUID, or the '
+    + 'others do not pair)',
+  RESTRAINT_SLOT_CLEAR_TARGET_RECORD_AMBIGUOUS: 'which TARGET restraint to remove is not clear',
+  RESTRAINT_SLOT_CLEAR_TARGET_RECORD_NOT_QUALIFIED: 'the TARGET restraint cannot be removed (it has a TAG or GUID, or the '
+    + 'others do not pair)',
+  RESTRAINT_SLOT_CLEAR_METADATA_OR_CUSTODY_INVALID: 'the TARGET restraint has a TAG or GUID, so it is not removed',
+  RESTRAINT_EMPTY_SLOT_NUMERIC_TEMPLATE_REQUIRED: 'no empty restraint slot to copy the empty values from',
+  RESTRAINT_CONNECTING_NODE_CORRESPONDENCE_REQUIRED: 'its connecting node has no pair in the map',
+  RESTRAINT_SLOT_MUTATION_EXACTLY_ONE_CARDINALITY_STEP_REQUIRED: 'more than one restraint is added or removed at this node',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
@@ -54,13 +71,19 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
   const area = panel?.querySelector?.('[data-ct]');
   if (!area || !mapApi?.pair || !reportApi?.onReport) return { getState: () => ({ mounted: false }) };
   const $ = (s) => area.querySelector(s);
-  const state = { report: null, pair: null, keys: [], ticks: new Map(), result: null, run: 0, worker: null, job: null, lib: null, busy: false };
+  // removal: the keys of the rows of restraints only TARGET has (M4a); they show, and are sent, only with the remove box on.
+  const state = { report: null, pair: null, keys: [], ticks: new Map(), removal: new Set(), result: null, run: 0, worker: null,
+    job: null, lib: null, busy: false };
+  const removeOn = () => Boolean($('[data-ct-remove]')?.checked);
+  const offered = (key) => state.ticks.has(key) && (!state.removal.has(key) || removeOn());
   const status = (text) => { $('[data-ct-status]').textContent = text; };
   const lib = async () => (state.lib ||= await import(rootModuleUrl(HERE + 'report-text.js')));
 
   async function onReport(report, pair) {
     state.run += 1; cancelJob(); state.busy = false;
-    state.report = report; state.pair = report ? pair : null; state.result = null; state.ticks = new Map();
+    state.report = report; state.pair = report ? pair : null; state.result = null; state.ticks = new Map(); state.removal = new Set();
+    const removeBox = $('[data-ct-remove]');
+    if (removeBox) removeBox.checked = false;                     // every new compare starts with removal off (M4a)
     if (report) {
       const L = await lib();
       if (state.report !== report) return;
@@ -68,6 +91,11 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       // Every row the screen offers (L.transferTickable: changed or only in SOURCE; a record row only when the record writer
       // would write it) starts ticked, except a reversed element (§7.2: own tick).
       report.rows.forEach((row, i) => { if (L.transferTickable(row)) state.ticks.set(state.keys[i], !/^reversed/.test(row.mapStatus || '')); });
+      // M4a: the rows of a restraint only TARGET has are offered only when the user ticks the remove box (off by default).
+      const structure = L.restraintStructure(report);
+      report.rows.forEach((row, i) => {
+        if (row.family === 'Restraints' && structure.get(L.restraintGroup(row)) === 'DELETE') state.removal.add(state.keys[i]);
+      });
     }
     status(report ? 'Pick the families to write, untick any row, then press Write. SOURCE and TARGET are never changed.'
       : 'Build the compare report first.');
@@ -80,13 +108,14 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     const picked = new Set(families()), tick = [], untick = [], tickReversed = [];
     state.report.rows.forEach((row, i) => {
       const key = state.keys[i];
-      if (!state.ticks.has(key) || !picked.has(row.family)) return;
+      if (!offered(key) || !picked.has(row.family)) return;
       if (!state.ticks.get(key)) { untick.push(key); return; }
       tick.push(key);
       if (/^reversed/.test(row.mapStatus || '')) tickReversed.push(key);
     });
     const out = { families: [...picked], tick, untick, tickReversed };
     if ($('[data-ct-names]').checked) out.allowNodeNameOverwrite = true;
+    if (removeOn()) out.removeTargetOnly = true;
     const sCode = $('[data-ct-sif-source]').value.trim(), tCode = $('[data-ct-sif-target]').value.trim();
     if ($('[data-ct-sif]').checked) out.sifEngineeringContext = { authority: SIF_AUTHORITY, sourceCode: sCode, targetCode: tCode };
     return out;
@@ -180,17 +209,20 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
   function render() {
     const report = state.report, picked = new Set(families());
     for (const b of area.querySelectorAll('[data-ct-family]')) {
-      const n = report ? report.rows.filter((r, i) => r.family === b.value && state.ticks.has(state.keys[i])).length : 0;
+      const n = report ? report.rows.filter((r, i) => r.family === b.value && offered(state.keys[i])).length : 0;
       b.closest('label').querySelector('[data-ct-n]').textContent = String(n);
     }
+    const removable = report ? report.rows.filter((r, i) => state.removal.has(state.keys[i]) && r.property === 'Restraint presence').length : 0;
+    const removeN = $('[data-ct-remove-n]');
+    if (removeN) removeN.textContent = String(removable);
     $('[data-ct-write]').disabled = !report || state.busy;
-    for (const input of area.querySelectorAll('[data-ct-family],[data-ct-names],[data-ct-sif],[data-ct-sif-source],[data-ct-sif-target]')) input.disabled = state.busy;
+    for (const input of area.querySelectorAll('[data-ct-family],[data-ct-names],[data-ct-remove],[data-ct-sif],[data-ct-sif-source],[data-ct-sif-target]')) input.disabled = state.busy;
     const body = $('[data-ct-rows]');
     body.replaceChildren();
     if (report) {
       report.rows.forEach((row, i) => {
         const key = state.keys[i];
-        if (!state.ticks.has(key) || !picked.has(row.family)) return;
+        if (!offered(key) || !picked.has(row.family)) return;
         const tr = document.createElement('tr'), td = document.createElement('td'), box = document.createElement('input');
         box.type = 'checkbox'; box.checked = state.ticks.get(key); box.dataset.ctTick = key; box.disabled = state.busy;
         box.setAttribute('aria-label', 'write ' + row.property + ' ' + (row.sourceKey || row.targetKey));
@@ -208,7 +240,7 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     let ticked = 0, unticked = 0, listed = 0;
     if (report) report.rows.forEach((row, i) => {
       const key = state.keys[i];
-      if (!state.ticks.has(key)) { if (row.outcome !== 'same') listed += 1; return; }
+      if (!offered(key)) { if (row.outcome !== 'same') listed += 1; return; }
       if (!picked.has(row.family)) return;
       if (state.ticks.get(key)) ticked += 1; else unticked += 1;
     });
@@ -277,7 +309,7 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
   area.addEventListener('change', (event) => {
     const t = event.target;
     if (t.dataset.ctTick !== undefined) { state.ticks.set(t.dataset.ctTick, t.checked); picksChanged(false); }
-    else if (t.matches('[data-ct-family],[data-ct-names],[data-ct-sif]')) picksChanged(true);
+    else if (t.matches('[data-ct-family],[data-ct-names],[data-ct-remove],[data-ct-sif]')) picksChanged(true);
   });
   area.addEventListener('input', (event) => { if (event.target.matches('[data-ct-sif-source],[data-ct-sif-target]')) picksChanged(false); });
   reportApi.onReport(onReport);

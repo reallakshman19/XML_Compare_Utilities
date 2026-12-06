@@ -1,18 +1,23 @@
-/* CIIFR Compare & Transfer, steps M3a and M3b (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.9, §7): writes the picked SOURCE
- * values into the EXISTING fields of a new TARGET copy, then proves the result (§7.4). Engine fields go through the CII
- * Workspace's own writer chain (M3a); the number fields of records TARGET already has are patched by record-writer.js (M3b).
+/* CIIFR Compare & Transfer, steps M3a, M3b and M4a (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 3.0, §7): writes the picked
+ * SOURCE values into the EXISTING fields of a new TARGET copy, then proves the result (§7.4). Engine fields go through the CII
+ * Workspace's own writer chain (M3a); the number fields of records TARGET already has are patched by record-writer.js (M3b);
+ * a restraint TARGET lacks is added into a free slot of the node's existing restraint block, and (only when the user chooses
+ * to remove) a restraint only TARGET has is cleared, by the same chain's Writer 1B (M4a, rule
+ * CII_WRITER_1B_EXISTING_BLOCK_FIXED_SLOT: the file keeps its length; no block is added or removed).
  * SOURCE and TARGET bytes are never modified. Pure (no DOM): runs in transfer-worker.js or on the page.
  *
  * Chain (survey D:/t/m3a-measure/SURVEY.md §1-2; engine unchanged):
  *   picks -> review ledger (G4: the correspondence rows that own the picked engine deltas; the map's node rows are LOCKED)
  *   -> createCiiTransferPreview (writer 1C = composite of 1A, 1B, 1C) -> transfer scope (APPLY the picked operations,
  *   EXCLUDE every other) -> applyCiiWorkspaceTargetWriter1C (stale-TARGET sha check, write, round-trip validators).
- * M3a writes only COPY operations under an existing-field authority (an existing field gets a new value). Every structural operation the
- * engine offers (restraint slot CREATE/CLEAR, Writer 2) is held for M4, and every row without a writer path is listed in
- * "Not transferred" with its reason (§7.5).
+ * M3a writes only COPY operations under an existing-field authority (an existing field gets a new value). M4a adds the
+ * restraint slot CREATE and CLEAR, each only from its restraint presence row; every other structural operation (a new
+ * restraint block, Writer 2) is held for later M4 steps, and every row without a writer path is listed in "Not transferred"
+ * with its reason (§7.5).
  *
  * Proof (§7.4): (0) SOURCE and TARGET unchanged; the new file's sha256 hashed by the proof itself; (1) the new TARGET
- * re-reads with the same intake (version, element count, record counts as before); (2) the saved map re-loads on the new
+ * re-reads with the same intake (version, element count, record counts as before, except the restraint node and record
+ * counts, which move by exactly the restraints added less those removed); (2) the saved map re-loads on the new
  * TARGET with the same node pairs, and the compare report shows every written row "same" and no row that was "same" before
  * is now different; (3) every changed byte lies inside a span the audit reports, and every audited change belongs to a
  * ticked row (a record change: the planned change of its one row, same bytes and text); (4) the engine's round-trip
@@ -23,7 +28,7 @@ import { applyCiiTransferScope, createCiiTransferScopeSelection } from '../../..
 import { applyCiiWorkspaceTargetWriter1C } from '../../../cii-workspace-core.js';
 import { readCiiForMap, loadNodeMap, nodeCorrespondence, nodeMapJsonText } from './map.js';
 import { buildCompareContext, buildCompareReport, OUTCOME } from './report.js';
-import { latin1Text, transferRowKeys, TRANSFER_FAMILIES } from './report-text.js';
+import { latin1Text, transferRowKeys, TRANSFER_FAMILIES, restraintGroup, restraintStructure } from './report-text.js';
 import { planRecordField, applyRecordFields, RECORD_FAMILIES, RECORD_RULE } from './record-writer.js';
 
 // The families M3a can write (note §7.2, existing fields) and the row keys live in report-text.js (loaded on the page too).
@@ -37,7 +42,8 @@ export const NOT_TRANSFERRED = Object.freeze({
   RESTRAINT_GROUP_UNTICKED: 'RESTRAINT_GROUP_UNTICKED',     // a restraint record pair is written whole or not at all
   NO_WRITER_FAMILY: 'NO_WRITER_FAMILY',                     // a family no writer covers (after M3b: nozzles, equipment)
   GEOMETRY_NEVER_WRITTEN: 'GEOMETRY_NEVER_WRITTEN',         // node numbers, coordinates and deltas are never written (§7.2)
-  ONLY_IN_TARGET_M4: 'ONLY_IN_TARGET_M4',                   // removing what is only in TARGET is M4 (§7.1)
+  ONLY_IN_TARGET_M4: 'ONLY_IN_TARGET_M4',                   // removing what is only in TARGET is M4 (§7.1); restraints: M4a
+  REMOVAL_NOT_CHOSEN: 'REMOVAL_NOT_CHOSEN',                 // M4a: a restraint only TARGET has, and "remove" was not chosen
   STRUCTURAL_M4: 'STRUCTURAL_M4',                           // presence rows and structural operations (new/removed records)
   HELD_PAIRING: 'HELD_PAIRING',                             // the report held the row (§6.1, §6.2.3)
   NOT_MAPPED: 'NOT_MAPPED',
@@ -50,10 +56,22 @@ const WRITABLE_OUTCOMES = new Set([OUTCOME.CHANGED, OUTCOME.ONLY_SOURCE]);
 // The 8 the engine uses for a COPY into an existing field today (cii-workspace-transfer-policy.js), listed one by one so a
 // future authority is never applied unseen (review round 1, N8).
 export const EXISTING_FIELD_AUTHORITY = /^CII_WRITER_(1A_CARDINALITY_PRESERVING_(ELEMENT_FIELD|RESTRAINT_SLOT|RIGID_RECORD)|1B_CARDINALITY_PRESERVING_ELEMENT_FIELD|1B_CONDITIONAL_OD_FIXED_FIELD|1C_NODENAME_EXISTING_ROW_FIELD|1C_SIF_(IN|OUT)_PLANE_EXISTING_BLOCK)$/;
-/** Why an engine operation is not applied, or null when M3a applies it: the engine's own refusal first (its codes say why);
- * then M3a writes an existing field only, a COPY under an existing-field authority. Any other ready operation is M4. */
-export function operationVerdict(op) {
+/** M4a: the engine rule that adds a restraint into a free slot of TARGET's existing 24-row block, or clears one (Writer 1B,
+ * cii-workspace-restraint-slot-transfer.js). The operation's own plan says which (mode CREATE or CLEAR). */
+export const RESTRAINT_SLOT_RULE = 'CII_WRITER_1B_EXISTING_BLOCK_FIXED_SLOT';
+const SLOT_PROPERTY = 'Qualified restraint slot mutation';
+const PAIRING_PROPERTY = 'Qualified restraint record pairing';
+const SLOT_MODE = Object.freeze({ CREATE: 'CREATE', DELETE: 'CLEAR' });
+/** Why an engine operation is not applied, or null when it is: the engine's own refusal first (its codes say why); then
+ * M3a writes an existing field only, a COPY under an existing-field authority. `slot` (M4a: 'CREATE' or 'DELETE', given only
+ * for the rows of a restraint added or removed) accepts exactly that slot operation instead. Any other ready operation is M4. */
+export function operationVerdict(op, slot = null) {
   if (op.status !== 'PREVIEW_READY') return (op.blockers || []).join(', ') || String(op.status);
+  if (slot) {
+    const mode = (op.proposed ?? op.sourceEvidence?.value)?.mode;
+    return op.action === slot && op.property === SLOT_PROPERTY && op.policyAuthority === RESTRAINT_SLOT_RULE
+      && mode === SLOT_MODE[slot] ? null : NOT_TRANSFERRED.STRUCTURAL_M4;
+  }
   if (op.action !== 'COPY' || !EXISTING_FIELD_AUTHORITY.test(op.policyAuthority || '')) return NOT_TRANSFERRED.STRUCTURAL_M4;
   return null;
 }
@@ -89,6 +107,9 @@ export function planTransfer(context, report, picks = {}) {
   const tick = Array.isArray(picks.tick) ? new Set(picks.tick) : null;
   const keys = transferRowKeys(report);
   const deltaById = new Map(context.deltas.rows.map((d) => [d.deltaId, d]));
+  // M4a: the restraint nodes whose presence differs (group -> 'CREATE' or 'DELETE'); removing needs the user's own choice.
+  const structure = restraintStructure(report);
+  const removeTargetOnly = picks.removeTargetOnly === true;
 
   // First pass: the rows that may be written (the engine needs their owners as the review input, G4).
   const rows = report.rows.map((row, i) => {
@@ -101,9 +122,12 @@ export function planTransfer(context, report, picks = {}) {
     if (!TRANSFER_FAMILIES.includes(row.family)) return listed(NOT_TRANSFERRED.NO_WRITER_FAMILY);
     if (row.outcome === OUTCOME.HELD) return listed(NOT_TRANSFERRED.HELD_PAIRING);
     if (row.outcome === OUTCOME.NOT_MAPPED) return listed(NOT_TRANSFERRED.NOT_MAPPED);
-    if (row.outcome === OUTCOME.ONLY_TARGET) return listed(NOT_TRANSFERRED.ONLY_IN_TARGET_M4);
-    if (!WRITABLE_OUTCOMES.has(row.outcome)) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
-    if (/presence$/i.test(row.property)) return listed(NOT_TRANSFERRED.STRUCTURAL_M4);
+    // M4a: a row of a restraint added (only in SOURCE) or removed (only in TARGET): its presence row or one of its value rows.
+    const slot = row.family === 'Restraints' ? structure.get(restraintGroup(row)) || null : null;
+    if (slot === 'DELETE' && !removeTargetOnly) return listed(NOT_TRANSFERRED.REMOVAL_NOT_CHOSEN);
+    if (!slot && row.outcome === OUTCOME.ONLY_TARGET) return listed(NOT_TRANSFERRED.ONLY_IN_TARGET_M4);
+    if (!slot && !WRITABLE_OUTCOMES.has(row.outcome)) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
+    if (!slot && /presence$/i.test(row.property)) return listed(NOT_TRANSFERRED.STRUCTURAL_M4);
     // M3b: a record field is written by record-writer.js, not by the engine (its change is planned here, from TARGET's bytes).
     // Its own reason (node, text, no span, not exact, touching) comes before the tick: the screen never offers such a row
     // (review round 1, S3).
@@ -114,13 +138,15 @@ export function planTransfer(context, report, picks = {}) {
     if (record) return { key, row, state: 'WRITE', reason: null, operationId: null, record };
     const delta = deltaById.get(baseDeltaId(row));
     if (!delta) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
-    return { key, row, state: 'CANDIDATE', reason: null, operationId: null, delta };
+    return { key, row, state: 'CANDIDATE', reason: null, operationId: null, delta, ...(slot ? { slot } : {}) };
   });
 
   // The restraint records of one node pair are one engine operation: one unticked row of a node unticks the whole group
-  // (the rows of a node share their keys, "node N").
-  const group = (r) => r.row.sourceKey + '|' + r.row.targetKey;
-  const untickedGroups = new Set(rows.filter((r) => r.row.family === 'Restraints' && r.reason === NOT_TRANSFERRED.UNTICKED).map(group));
+  // (the rows of a node share their keys, "node N"). A restraint added or removed (M4a) is written whole: any of its rows
+  // not written unticks the group.
+  const group = (r) => restraintGroup(r.row);
+  const untickedGroups = new Set(rows.filter((r) => r.row.family === 'Restraints' && (r.reason === NOT_TRANSFERRED.UNTICKED
+    || (r.state === 'NOT_TRANSFERRED' && structure.has(group(r))))).map(group));
   for (const r of rows) {
     if (r.state === 'CANDIDATE' && r.row.family === 'Restraints' && untickedGroups.has(group(r))) {
       Object.assign(r, { state: 'NOT_TRANSFERRED', reason: NOT_TRANSFERRED.RESTRAINT_GROUP_UNTICKED, delta: undefined });
@@ -136,20 +162,27 @@ export function planTransfer(context, report, picks = {}) {
   if (picks.sifEngineeringContext) options.sifEngineeringContext = picks.sifEngineeringContext;
   const plan = createCiiTransferPreview(sourceDocument, targetDocument, sourceGraph, targetGraph, correspondence, review, deltas, options);
 
-  // Each candidate row -> its operation: the exact engineering delta, or (restraint rows) the record operation of its node.
+  // Each candidate row -> its operation: the exact engineering delta, or (restraint rows) the operation of its node: the slot
+  // operation for the rows of a restraint added or removed (M4a), the record pairing for every other restraint row. (M3a took
+  // the node's first restraint operation, which could be a slot operation: M4 plan §4.)
   const opFor = (r) => (r.row.family === 'Restraints'
-    ? plan.operations.find((op) => op.matchAuthority?.correspondenceId === r.delta.correspondenceId && op.family === 'RESTRAINT' && op.action !== 'KEEP')
+    ? plan.operations.find((op) => op.matchAuthority?.correspondenceId === r.delta.correspondenceId && op.family === 'RESTRAINT'
+      && op.property === (r.slot ? SLOT_PROPERTY : PAIRING_PROPERTY) && op.action !== 'KEEP')
     : plan.operations.find((op) => op.engineeringDeltaId === r.delta.deltaId)) || null;
-  const apply = new Map();
+  const apply = new Map(), slotOps = new Map();
   for (const r of candidates) {
     const op = opFor(r);
     delete r.delta;
     if (!op) { Object.assign(r, { state: 'NOT_TRANSFERRED', reason: NOT_TRANSFERRED.NO_TRANSFER_OPERATION }); continue; }
-    const refused = operationVerdict(op);
+    const refused = operationVerdict(op, r.slot || null);
     if (refused) { Object.assign(r, { state: 'NOT_TRANSFERRED', reason: refused, operationId: op.operationId }); continue; }
     Object.assign(r, { state: 'WRITE', operationId: op.operationId });
     apply.set(op.operationId, 'APPLY');
+    if (r.slot) slotOps.set(op.operationId, r.slot);
   }
+  // M4a: the restraints added and removed (one slot operation each), for the proof's restraint counts.
+  const structureOps = { added: [...slotOps.values()].filter((s) => s === 'CREATE').length,
+    removed: [...slotOps.values()].filter((s) => s === 'DELETE').length };
   const scoped = applyCiiTransferScope(plan, createCiiTransferScopeSelection(plan, apply));
   // M3b: record fields alone need no engine operation; with engine operations, a blocked scope blocks everything.
   const records = rows.filter((r) => r.state === 'WRITE' && r.record).length;
@@ -157,9 +190,10 @@ export function planTransfer(context, report, picks = {}) {
   // The user's choices go into the audit (§7.3; review round 1, N5): engineering authorisations, not only settings.
   const choices = { families: [...families], ticked: rows.filter((r) => r.state === 'WRITE').length, untick: [...untick],
     tickList: tick ? tick.size : null, tickReversed: [...tickReversed], allowNodeNameOverwrite: Boolean(picks.allowNodeNameOverwrite),
-    sifEngineeringContext: picks.sifEngineeringContext || null };
+    sifEngineeringContext: picks.sifEngineeringContext || null, removeTargetOnly, restraintsAdded: structureOps.added,
+    restraintsRemoved: structureOps.removed };
   const writable = apply.size > 0 ? scoped.status !== 'BLOCKED' : records > 0;
-  return { rows, operations: [...apply.keys()], plan, scoped, writable, blockers, choices };
+  return { rows, operations: [...apply.keys()], plan, scoped, writable, blockers, choices, structure: structureOps };
 }
 
 /** The new file's name (§7.3): <TARGET name>_from_<SOURCE name>.cii */
@@ -234,6 +268,11 @@ const countChanges = (d0, d1) => {
     .map((k) => k + ' ' + (before.get(k) ?? 'none') + ' -> ' + (after.get(k) ?? 'none'));
 };
 const bytesText = (bytes, a, b) => { let s = ''; for (let i = a; i < b && i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]); return s; };
+// M4a: the intake counts a restraint added or removed moves (one restraint per node, so both by one per restraint).
+const RESTRAINT_COUNTS = Object.freeze(['restraintNodeCount', 'restraintRecordCount']);
+// The intake counts the new TARGET must have: TARGET's own, with the restraint counts moved by `net` (added less removed).
+const expectedCounts = (document, net) => JSON.stringify(intakeEntries(document)
+  .map(([k, v]) => [k, net && RESTRAINT_COUNTS.includes(k) ? v + net : v]));
 
 /**
  * The automatic proof (§7.4). input: { context, report, planned, written, sourceBytes, targetBytes }.
@@ -263,10 +302,16 @@ export async function proveTransfer({ context, report, planned, written, sourceB
       doc: context.sourceDoc, document: context.sourceDocument, graph: context.sourceGraph }, target: { bytes: newBytes, name: written.fileName, doc: T2 } });
     const d0 = context.targetDocument, d1 = newContext.targetDocument;
     const countsChanged = countChanges(d0, d1);
-    check('reread', T2.version === context.targetDoc.version && intakeCounts(d0) === intakeCounts(d1),
+    // M4a: restraints added or removed move the two restraint counts by exactly that many, and nothing else may move.
+    const added = planned.structure?.added || 0, removed = planned.structure?.removed || 0;
+    const asPlanned = expectedCounts(d0, added - removed) === intakeCounts(d1);
+    const structural = added || removed ? ' (restraints: ' + added + ' added, ' + removed + ' removed)' : '';
+    check('reread', T2.version === context.targetDoc.version && asPlanned,
       'Re-read: v' + T2.version + (T2.version === context.targetDoc.version ? '' : ' (TARGET was v' + context.targetDoc.version + ')')
       + ' · ' + d1.summary.elementCount + ' elements · '
-      + (countsChanged.length ? 'record counts CHANGED: ' + countsChanged.join(', ') : 'record counts as before'));
+      + (!asPlanned ? 'record counts CHANGED' + structural + ': ' + (countsChanged.join(', ') || 'none moved')
+        : countsChanged.length ? 'record counts as planned' + structural + ': ' + countsChanged.join(', ')
+          : 'record counts as before' + structural));
     // (2) the same node pairs, then the re-compare: every written row "same", nothing newly different.
     const pairsBefore = JSON.stringify([...nodeCorrespondence(context.map)]), pairsAfter = JSON.stringify([...nodeCorrespondence(after.map)]);
     check('pairs', pairsBefore === pairsAfter && reloaded.changed.length === 0, 'The map gives the same node pairs on the new TARGET');
@@ -278,8 +323,11 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     const differentBefore = new Set(planned.rows.filter((r) => r.state !== 'SAME').map((r) => r.key));
     newlyDifferent = [...stillDifferent].filter((k) => !differentBefore.has(k));
     const families = [...new Set(written_.map((r) => r.row.family))];
-    // A written family must still be compared as much as before: its rows must not vanish by going uncompared (N3).
-    const lessCompared = families.filter((f) => (after.report.counts?.[f]?.compared ?? -1) < (report.counts?.[f]?.compared ?? 0)
+    // A written family must still be compared as much as before: its rows must not vanish by going uncompared (N3). A
+    // restraint removed (M4a) takes its own compared rows with it, and no more.
+    const removedRows = written_.filter((r) => r.slot === 'DELETE').length;
+    const lessCompared = families.filter((f) => (after.report.counts?.[f]?.compared ?? -1)
+      < (report.counts?.[f]?.compared ?? 0) - (f === 'Restraints' ? removedRows : 0)
       || (after.report.counts?.[f]?.notCompared || '') !== (report.counts?.[f]?.notCompared || ''));
     check('recompare', notSame.length === 0 && newlyDifferent.length === 0 && lessCompared.length === 0,
       'Re-compare: ' + (families.map((f) => f + ' ' + written_.filter((r) => r.row.family === f && stillDifferent.has(r.key)).length).join(' · ') || 'nothing written')
