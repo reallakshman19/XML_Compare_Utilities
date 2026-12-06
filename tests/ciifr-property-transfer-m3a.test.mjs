@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { readCiiForMap, mapCiiPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/map.js';
+import { readCiiForMap, mapCiiPair, loadNodeMap } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/map.js';
 import { makeSyntheticPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/synthetic-pair.js';
 import { buildCompareContext, buildCompareReport } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report.js';
 import { runTransfer, planTransfer, writeTransfer, proveTransfer, transferFileName, transferRowKeys, NOT_TRANSFERRED, operationVerdict,
@@ -74,7 +74,7 @@ test('demo pair: the 6 writable rows are written from SOURCE, the 9 geometry row
   assert.equal(geometry.length, 9);
   assert.ok(geometry.every((r) => r.state === 'NOT_TRANSFERRED' && r.reason === NOT_TRANSFERRED.GEOMETRY_NEVER_WRITTEN));
   assert.deepEqual(result.proof.checks.map((c) => [c.id, c.ok]), [['custody', true], ['sha', true], ['reread', true], ['pairs', true],
-    ['recompare', true], ['bytes', true], ['validators', true]]);
+    ['recompare', true], ['bytes', true], ['owners', true], ['validators', true]]);
   assert.equal(result.proof.ok, true);
   assert.equal(result.fileName, 'model_B_from_model_A.cii');
   assert.equal(result.audit.schema, TRANSFER_AUDIT_SCHEMA);
@@ -84,6 +84,31 @@ test('demo pair: the 6 writable rows are written from SOURCE, the 9 geometry row
   assertWrittenFromSource(result, tb);
   // The browser run of the same pair downloaded these bytes (local check, 6 Dec): the page and node give one file.
   assert.equal(sha(result.bytes), '46949f9d134e4b191b6039c699c2997de7b5e1a2461fcbc14b2c55c4b5b01d99');
+  // Review round 1: the audit names each change's writer rule and the user's choices (N5); the map offered is bound to the
+  // NEW TARGET and loads with it (N10).
+  assert.deepEqual([...new Set(result.audit.changes.map((c) => c.rule))].sort(), ['CII_WRITER_1A_CARDINALITY_PRESERVING_ELEMENT_FIELD',
+    'CII_WRITER_1A_CARDINALITY_PRESERVING_RESTRAINT_SLOT', 'CII_WRITER_1A_CARDINALITY_PRESERVING_RIGID_RECORD']);
+  assert.deepEqual(result.audit.choices, { families: ALL, ticked: 6, untick: [], tickList: null, tickReversed: [], allowNodeNameOverwrite: false, sifEngineeringContext: null });
+  const newMap = JSON.parse(result.newMapJson);
+  assert.equal(newMap.target.sha256, sha(result.bytes));
+  const S = readCiiForMap({ text: EF05, name: 'S.cii', sha256: sha(bytes(EF05)), side: 'SOURCE' });
+  const T2 = readCiiForMap({ text: latin1(result.bytes), name: result.fileName, sha256: sha(result.bytes), side: 'TARGET' });
+  assert.equal(loadNodeMap(result.newMapJson, S, T2).changed.length, 0);
+});
+
+test('a tick list (what the screen sends): only the listed rows are written, any other is "unticked"', async () => {
+  const t = edited(RMS, [field(2, 1, 3, 88), field(3, 1, 3, 66), field(4, 1, 3, 55)]);
+  const dry = await transfer(RMS, t, { families: [] });
+  const keys = dry.result.rows.map((r) => r.key);
+  assert.equal(keys.length, 3);
+  const { result, tb } = await transfer(RMS, t, { families: ALL, tick: [keys[1]] });
+  assert.deepEqual(result.rows.map((r) => [r.state, r.reason]), [['NOT_TRANSFERRED', 'UNTICKED'], ['WRITE', null], ['NOT_TRANSFERRED', 'UNTICKED']]);
+  assert.equal(result.audit.choices.tickList, 1);
+  assert.deepEqual(failed(result.proof), []);
+  assertWrittenFromSource(result, tb);
+  const none = await transfer(RMS, t, { families: ALL, tick: [] });
+  assert.equal(none.result.written, false);
+  assert.deepEqual(none.result.rows.map((r) => r.reason), ['UNTICKED', 'UNTICKED', 'UNTICKED']);
 });
 
 test('nothing picked, or nothing writable: no file, every difference listed, the engine says why', async () => {
@@ -92,6 +117,7 @@ test('nothing picked, or nothing writable: no file, every difference listed, the
   assert.equal(result.bytes, undefined);
   assert.ok(result.rows.filter((r) => r.family !== 'Geometry').every((r) => r.state === 'NOT_PICKED'));
   assert.ok(result.blockers.includes('TRANSFER_SCOPE_NO_APPLY_OPERATIONS'));
+  assert.ok(result.rows.every((r) => r.state !== 'WRITE')); // review round 1, N7: no row says WRITE when nothing is written
 });
 
 // ---- §12.2 M3: the proof on every fixture ----
@@ -214,11 +240,18 @@ test('a stale TARGET is refused by the writer and nothing is written', async () 
   await assert.rejects(writeTransfer(context, planned, other), /STALE_TARGET_HASH/);
 });
 
-test('a report of another map is refused by the planner', async () => {
-  const a = setup(RMS, edited(RMS, [field(2, 1, 3, 88)])), b = setup(RMS, edited(RMS, [field(2, 1, 3, 87)]));
+test('a report of another map is refused by the planner (other files, or the same files under another map)', async () => {
+  const t = edited(RMS, [field(2, 1, 3, 88)]);
+  const a = setup(RMS, t), b = setup(RMS, edited(RMS, [field(2, 1, 3, 87)]));
   const context = await buildCompareContext(a.input);
   const report = await buildCompareReport(b.input, { createdAt: 'T' });
   assert.throws(() => planTransfer(context, report, { families: ALL }), { code: 'CIIFR_TRANSFER_REPORT_MISMATCH' });
+  const node = a.map.elements[5].source.split('->')[1];
+  const c = setup(RMS, t, { unticks: [node] });
+  const other = await buildCompareReport(c.input, { createdAt: 'T' });
+  assert.throws(() => planTransfer(context, other, { families: ALL }), { code: 'CIIFR_TRANSFER_REPORT_MISMATCH' });
+  const own = await buildCompareReport(a.input, { context, createdAt: 'T' });
+  assert.equal(planTransfer(context, own, { families: ALL }).writable, true);
 });
 
 // ---- §7.4: the proof fails a file it should fail ----
@@ -256,6 +289,18 @@ test('proof: a changed SOURCE or TARGET array fails custody; a failed writer val
   const applied = { ...run.written.applied, validation: { status: 'FAIL' } };
   assert.ok(failed(await proveTransfer({ ...run, written: { ...run.written, applied } })).includes('validators'));
 });
+test('proof: a change no ticked row or applied operation owns fails "owners"; a written family compared less fails the re-compare', async () => {
+  const run = await writtenPair();
+  assert.deepEqual(failed(await proveTransfer(run)), []);
+  // review round 1, N2: the plan applied none of the audited operations
+  assert.deepEqual(failed(await proveTransfer({ ...run, planned: { ...run.planned, operations: [] } })), ['owners']);
+  const audit = { ...run.written.audit, changes: run.written.audit.changes.map((c) => ({ ...c, rows: [] })) };
+  assert.ok(failed(await proveTransfer({ ...run, written: { ...run.written, audit } })).includes('owners'));
+  // review round 1, N3: the report before had compared more of a written family than the re-compare does
+  const family = run.planned.rows.find((r) => r.state === 'WRITE').row.family;
+  const counts = { ...run.report.counts, [family]: { ...run.report.counts[family], compared: run.report.counts[family].compared + 1 } };
+  assert.deepEqual(failed(await proveTransfer({ ...run, report: { ...run.report, counts } })), ['recompare']);
+});
 test('proof: a new TARGET the intake refuses is a failed proof, not a thrown error', async () => {
   const run = await writtenPair();
   const broken = bytes(latin1(run.written.bytes).replace('#$ ELEMENTS', '#$ ELEMENTX'));
@@ -281,11 +326,14 @@ test('proof: a record removed from the new file changes the intake counts', asyn
 // ---- Rules and words ----
 test('only existing-field writer authorities are applied (Writers 1A, 1B, 1C); Writer 2 and gates are not', () => {
   for (const ok of ['CII_WRITER_1A_CARDINALITY_PRESERVING_ELEMENT_FIELD', 'CII_WRITER_1B_CARDINALITY_PRESERVING_ELEMENT_FIELD',
-    'CII_WRITER_1A_CARDINALITY_PRESERVING_RESTRAINT_SLOT', 'CII_WRITER_1A_CARDINALITY_PRESERVING_RIGID_RECORD', 'CII_WRITER_1B_EXISTING_BLOCK_FIXED_SLOT',
+    'CII_WRITER_1A_CARDINALITY_PRESERVING_RESTRAINT_SLOT', 'CII_WRITER_1A_CARDINALITY_PRESERVING_RIGID_RECORD',
     'CII_WRITER_1B_CONDITIONAL_OD_FIXED_FIELD', 'CII_WRITER_1C_NODENAME_EXISTING_ROW_FIELD', 'CII_WRITER_1C_SIF_IN_PLANE_EXISTING_BLOCK',
     'CII_WRITER_1C_SIF_OUT_PLANE_EXISTING_BLOCK']) assert.ok(EXISTING_FIELD_AUTHORITY.test(ok), ok);
   for (const no of ['CII_WRITER_2_NODENAME_ROW', 'CII_WRITER_2_RESTRAINT_ONE_TARGET0_COMPOSITE', 'CII_TRANSFER_PREVIEW_POLICY',
-    'CII_WRITER_1B_OD_CONDITIONAL_GATE', 'CII_WRITER_1A_EQUAL_CARDINALITY_ONLY', 'CII_WRITER_1C_BYTE_LENGTH_CHANGED', '']) assert.ok(!EXISTING_FIELD_AUTHORITY.test(no), no);
+    'CII_WRITER_1B_OD_CONDITIONAL_GATE', 'CII_WRITER_1A_EQUAL_CARDINALITY_ONLY', 'CII_WRITER_1C_BYTE_LENGTH_CHANGED', '',
+    // review round 1, N8: only CREATE / DELETE come with this one, and a future CARDINALITY_PRESERVING_* is not applied unseen
+    'CII_WRITER_1B_EXISTING_BLOCK_FIXED_SLOT', 'CII_WRITER_1B_CARDINALITY_PRESERVING_RESTRAINT_SLOT', 'CII_WRITER_1A_CARDINALITY_PRESERVING_NEW_THING'])
+    assert.ok(!EXISTING_FIELD_AUTHORITY.test(no), no);
 });
 test('operation verdict: only a ready COPY under an existing-field authority is applied', () => {
   const op = (o) => ({ operationId: 'x', status: 'PREVIEW_READY', action: 'COPY', policyAuthority: 'CII_WRITER_1B_CARDINALITY_PRESERVING_ELEMENT_FIELD', blockers: [], ...o });
@@ -309,4 +357,103 @@ test('N4: a family compared in part shows its count and the part not compared; o
   const rep = { counts: { Bends: counts({ compared: 12, changed: 1, notCompared: 'NOT MEASURED: expansion joints' }),
     Hangers: counts({ notCompared: 'BLOCKED: x' }), Process: counts({ compared: 4, changed: 2 }) } };
   assert.equal(familySummary(rep), 'Bends 1 (part not compared: NOT MEASURED) · Hangers not compared (BLOCKED) · Process 2');
+  // review round 1, N11: every limit's state is named, also when a reason holds '; ' itself
+  const two = { counts: { Bends: counts({ compared: 3, changed: 1, notCompared: 'NOT MEASURED: CIIFR_AUX_LAYOUT_NOT_MEASURED Wind; Offsets; BLOCKED: X_Y:SOURCE' }) } };
+  assert.equal(familySummary(two), 'Bends 1 (part not compared: NOT MEASURED, BLOCKED)');
+});
+
+// ---- The screen (U2), on a fake page (review round 1: S1, S2, S3) ----
+function fakeScreen() {
+  const el = (tag = 'div') => ({ tag, children: [], dataset: {}, attrs: {}, textContent: '', disabled: false, hidden: false, checked: false, value: '',
+    append(...c) { this.children.push(...c); }, replaceChildren() { this.children = []; }, setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener() {}, closest() { return { querySelector: () => el('span') }; }, matches() { return false; }, remove() {}, click() {} });
+  globalThis.document = { createElement: (t) => el(t), body: el('body') };
+  const families = ALL.map((v, i) => { const b = el('input'); b.value = v; b.checked = i < 4; b.dataset.ctFamily = ''; return b; });
+  const downloads = ['cii', 'audit', 'map', 'list'].map((d) => { const b = el('button'); b.dataset.ctDownload = d; return b; });
+  const nodes = {};
+  for (const s of ['[data-ct-status]', '[data-ct-names]', '[data-ct-sif]', '[data-ct-sif-source]', '[data-ct-sif-target]', '[data-ct-counts]',
+    '[data-ct-write]', '[data-ct-rows]', '[data-ct-result]', '[data-ct-proof]', '[data-ct-not-n]', '[data-ct-not]']) nodes[s] = el();
+  const handlers = {};
+  const area = { querySelector: (s) => nodes[s], addEventListener: (t, fn) => { handlers[t] = fn; },
+    querySelectorAll: (s) => (s === '[data-ct-family]' ? families : s === '[data-ct-download]' ? downloads
+      : s.startsWith('[data-ct-family],') ? [...families, nodes['[data-ct-names]'], nodes['[data-ct-sif]']] : []) };
+  const posted = [], worker = { onmessage: null, onerror: null, postMessage(m) { posted.push(m); }, terminate() {} };
+  const pair = { map: { schema: 'x' }, source: { bytes: new Uint8Array(1), name: 's' }, target: { bytes: new Uint8Array(1), name: 't' } };
+  let listener;
+  return { families, downloads, nodes, handlers, posted, worker, pair, area,
+    panel: { querySelector: (s) => (s === '[data-ct]' ? area : null) }, mapApi: { pair: () => pair },
+    reportApi: { onReport: (fn) => { listener = fn; } }, report: (r) => listener(r, pair),
+    press: () => { const b = el('button'); b.dataset.ctWrite = ''; return handlers.click({ target: { closest: () => b } }); } };
+}
+const fakeRows = (n) => Array.from({ length: n }, (_, i) => ({ family: 'Process', property: 'T1', sourceKey: i + '->' + (i + 1), targetKey: i + '->' + (i + 1),
+  outcome: 'changed', mapStatus: 'same place', deltaId: 'd' + i, sourceValue: '150', targetValue: '120' }));
+const fakeResult = (keys, ok = true) => ({ written: true, fileName: 't_from_s.cii', bytes: new Uint8Array(1), newMapJson: '{}',
+  audit: { changes: [] }, proof: { ok, checks: [{ id: 'bytes', ok, text: 'x' }] }, rows: keys.map((key) => ({ key, state: 'WRITE' })) });
+
+test('screen: every tickable row is shown and sent as a tick (520 rows); the inputs are locked while Write runs', async () => {
+  const { mountCiifrTransfer } = await import('../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js');
+  const f = fakeScreen();
+  mountCiifrTransfer(f.panel, f.mapApi, f.reportApi, { createWorker: () => f.worker, workerSilenceMs: 100000 });
+  await f.report({ rows: fakeRows(520), map: {} });
+  assert.equal(f.nodes['[data-ct-rows]'].children.length, 520);
+  assert.match(f.nodes['[data-ct-counts]'].textContent, /^Rows: 520 ticked · 0 unticked/);
+  const running = f.press();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(f.posted[0].picks.tick.length, 520);
+  assert.equal(f.nodes['[data-ct-write]'].disabled, true);
+  assert.ok(f.families.every((b) => b.disabled) && f.nodes['[data-ct-names]'].disabled);
+  f.worker.onmessage({ data: { id: f.posted[0].id, result: fakeResult(f.posted[0].picks.tick) } });
+  await running;
+  assert.equal(f.nodes['[data-ct-write]'].disabled, false);
+  assert.ok(f.families.every((b) => !b.disabled));
+});
+
+test('screen: a tick changed while Write runs stops that run; its result is never shown or offered (S1)', async () => {
+  const { mountCiifrTransfer } = await import('../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js');
+  const f = fakeScreen();
+  const api = mountCiifrTransfer(f.panel, f.mapApi, f.reportApi, { createWorker: () => f.worker, workerSilenceMs: 100000 });
+  await f.report({ rows: fakeRows(3), map: {} });
+  const running = f.press();
+  await new Promise((r) => setTimeout(r, 0));
+  const first = f.posted[0];
+  f.handlers.change({ target: { dataset: { ctTick: first.picks.tick[0] }, checked: false, matches: () => false } });
+  f.worker.onmessage({ data: { id: first.id, result: fakeResult(first.picks.tick) } });
+  await running;
+  assert.equal(api.result(), null);
+  assert.ok(f.downloads.every((b) => b.disabled));
+  assert.match(f.nodes['[data-ct-status]'].textContent, /picks changed while writing/);
+  assert.match(f.nodes['[data-ct-counts]'].textContent, /^Rows: 2 ticked · 1 unticked/);
+});
+
+test('screen: a file whose proof failed cannot be downloaded; its audit can (S3)', async () => {
+  const { mountCiifrTransfer } = await import('../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js');
+  const f = fakeScreen();
+  mountCiifrTransfer(f.panel, f.mapApi, f.reportApi, { createWorker: () => f.worker, workerSilenceMs: 100000 });
+  await f.report({ rows: fakeRows(2), map: {} });
+  const running = f.press();
+  await new Promise((r) => setTimeout(r, 0));
+  f.worker.onmessage({ data: { id: f.posted[0].id, result: fakeResult(f.posted[0].picks.tick, false) } });
+  await running;
+  const state = Object.fromEntries(f.downloads.map((b) => [b.dataset.ctDownload, b.disabled]));
+  assert.deepEqual(state, { cii: true, audit: false, map: false, list: false });
+  assert.match(f.nodes['[data-ct-status]'].textContent, /proof FAILED/);
+  assert.match(f.nodes['[data-ct-proof]'].textContent, /CII download is off/);
+});
+
+test('a plan that cannot be written leaves no row saying WRITE; the blocker is the reason (N7)', async () => {
+  const { transferResultRows } = await import('../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer.js');
+  const row = { family: 'Process', property: 'T1', sourceKey: '10->20', targetKey: '10->20', outcome: 'changed', mapStatus: 'same place' };
+  const rows = [{ key: 'a', row, state: 'WRITE', reason: null }, { key: 'b', row, state: 'NOT_TRANSFERRED', reason: 'UNTICKED' },
+    { key: 'c', row, state: 'SAME', reason: null }];
+  assert.deepEqual(transferResultRows({ writable: false, blockers: ['TRANSFER_SCOPE_X'], rows }).map((r) => [r.key, r.state, r.reason]),
+    [['a', 'NOT_TRANSFERRED', 'TRANSFER_SCOPE_X'], ['b', 'NOT_TRANSFERRED', 'UNTICKED']]);
+  assert.deepEqual(transferResultRows({ writable: true, blockers: [], rows }).map((r) => r.state), ['WRITE', 'NOT_TRANSFERRED']);
+});
+
+test('a value the writer cannot print exactly: the refusal is named in words (N13)', async () => {
+  const { refusalText } = await import('../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js');
+  // The engine's refusal itself was reproduced by the review (an edited 150.123456); here, its words.
+  assert.match(refusalText(new Error('CII_WRITER_1B_COMPONENT_NEGATIVE_ASSURANCE_FAILED:ELEMENT_0_T1_EXPECTED_VALUE_MISMATCH')),
+    /^Transfer refused: the SOURCE value of T1 on element 1 has more digits .*\(CII_WRITER_1B_COMPONENT_NEGATIVE_ASSURANCE_FAILED/);
+  assert.equal(refusalText(new Error('X_STALE_TARGET_HASH')), 'Transfer refused: X_STALE_TARGET_HASH');
 });

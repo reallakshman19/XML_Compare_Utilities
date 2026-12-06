@@ -19,7 +19,12 @@ export const OUTCOME_FILTERS = {
 /** The counts line: per family the differences, then held and not-mapped records in brackets (never "0" alone). A family
  * the files leave wholly uncompared says so; one compared in part shows its count and the part not compared (N4). */
 export function familySummary(report) {
-  const limit = (c) => c.notCompared.split(':')[0];
+  // Every limit's state, once each (review round 1 of PR 337, N11: a second limit must not hide its state).
+  // A reason may itself hold '; ', so the states are matched as words in capitals before a colon (BLOCKED, NOT MEASURED).
+  const limit = (c) => {
+    const states = [...c.notCompared.matchAll(/(?:^|; )([A-Z][A-Z ]*[A-Z])(?=:|$|; )/g)].map((m) => m[1]);
+    return states.length ? [...new Set(states)].join(', ') : c.notCompared.split(':')[0];
+  };
   return report.counts ? Object.entries(report.counts).map(([family, c]) => family === 'Not compared'
     ? family + ' ' + (c.notMapped + c.onlyInSource + c.onlyInTarget)
     : c.notCompared && !c.compared ? family + ' not compared (' + limit(c) + ')'

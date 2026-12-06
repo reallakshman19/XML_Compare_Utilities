@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.8** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.8** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -529,6 +529,10 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   with its own tick. The restraint records of one node pair are one engine operation, so unticking one restraint row of a
   node holds the other rows of that node (`RESTRAINT_GROUP_UNTICKED`). Rows are ticked by a stable key (family, property,
   both keys, the engine delta id), the same on the page, in the Worker and in the proof.
+- (Revision 2.8, review round 1) The screen shows every tickable row (no row limit) and sends the list of ticked keys;
+  a row not on the list is not written (`UNTICKED`). While Write runs, the ticks, families and opt-ins are locked; a pick
+  changed during a run stops that run and its result is never shown. A report is accepted for a transfer only when it is
+  of the same map: the two files, and the map's time, settings and counts (`CIIFR_TRANSFER_REPORT_MISMATCH`).
 - `only in TARGET` rows are never deleted unless the user ticks "remove from TARGET" for that family. That is M4.
 
 ### 7.2 What is written
@@ -537,7 +541,8 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   - Rigid weight (Writer 1A/1B, `CII_WRITER_1A_CARDINALITY_PRESERVING_RIGID_RECORD`). (Revision 2.8) The operation comes
     from the engineering delta of the rigid row once the review input names that row's correspondence (G4);
     `rigidWeightOperations` is an older path M3a does not use.
-  - Restraint values of a paired record (§6.1) (Writer 1B / restraint slot writer).
+  - Restraint values of a paired record (§6.1) (Writer 1B / restraint slot writer). (Revision 2.8, review round 1) As
+    built, the engine writes the paired record whole as one `COPY` under `CII_WRITER_1A_CARDINALITY_PRESERVING_RESTRAINT_SLOT`.
   - SIF items allowed by Writer 1C. Writer 1C needs both files at v11; with a v14 SOURCE or TARGET, SIF rows are listed,
     not written.
   - Node names (existing name slot). A TARGET name that is not blank is overwritten only when the user ticks "overwrite
@@ -551,9 +556,11 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     the review input (the correspondence rows that own their engine deltas, G4) -> `createCiiTransferPreview` with writer
     1C (the composite of 1A, 1B and 1C) -> transfer scope: APPLY the operations of the ticked rows, EXCLUDE every other ->
     `applyCiiWorkspaceTargetWriter1C`. Only a `COPY` under an existing-field authority is applied
-    (`CII_WRITER_1A_/1B_CARDINALITY_PRESERVING_*`, `1B_EXISTING_BLOCK_FIXED_SLOT`, `1B_CONDITIONAL_OD_FIXED_FIELD`,
-    `1C_NODENAME_EXISTING_ROW_FIELD`, `1C_SIF_IN/OUT_PLANE_EXISTING_BLOCK`); any other ready operation is structure
-    (`STRUCTURAL_M4`), and an operation the engine blocks is listed with the engine's own codes.
+    (review round 1: an explicit list of eight, `CII_WRITER_1A_CARDINALITY_PRESERVING_ELEMENT_FIELD`, `_RESTRAINT_SLOT`
+    and `_RIGID_RECORD`, `1B_CARDINALITY_PRESERVING_ELEMENT_FIELD`, `1B_CONDITIONAL_OD_FIXED_FIELD`,
+    `1C_NODENAME_EXISTING_ROW_FIELD`, `1C_SIF_IN/OUT_PLANE_EXISTING_BLOCK`; `1B_EXISTING_BLOCK_FIXED_SLOT` comes only with
+    CREATE and DELETE and is not on it, nor is any authority the engine adds later); any other ready operation is
+    structure (`STRUCTURAL_M4`), and an operation the engine blocks is listed with the engine's own codes.
 - **M4, structure:**
   - A restraint that exists only in SOURCE:
     - into a free slot of the TARGET node's existing block: existing slot writer, `CREATE`;
@@ -568,7 +575,10 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
 - Before writing, the TARGET's sha is re-read and must equal the sha used for the map. Otherwise the result is "stale TARGET" and nothing is written (existing `CII_*_STALE_TARGET_HASH`).
 - The new file is named `<TARGET name>_from_<SOURCE name>.cii` and is offered as a download, with:
   - an audit JSON (`CIIFR.TransferAudit.v1`): every changed field with its byte range, before and after, rule and owner;
-  - the map file.
+    (Revision 2.8, review round 1) the rule is the operation's writer authority, and the audit also records the user's
+    choices (families, the tick list, the reversed ticks and the two opt-ins);
+  - the map file. (Revision 2.8, review round 1) The map offered is the one the proof loaded: SOURCE and the new TARGET,
+    so the map screen accepts it with the new file.
 
 ### 7.4 Proof after writing (automatic, shown on the page)
 1. The new TARGET re-reads with the same intake: same version, same element count, CONTROL counts as planned.
@@ -583,6 +593,11 @@ written row `same` and no row that was `same` before now different (rows the eng
 a failure); every changed byte must lie in an audited span and the length must not change. A new file the reader, the
 map or the report refuses is a failed proof, never a thrown error. SOURCE and TARGET are compared with copies taken
 before the run (custody). The checks are shown on the page with ✔ / ✘.
+
+(Revision 2.8, review round 1) Two more checks: every audited change must belong to a ticked row and to an operation the
+plan applied (`owners`), and every written family must be compared at least as much as before, with the same limits
+(part of the re-compare), so a row cannot pass as "same" by going uncompared. A file whose proof failed is not offered for
+download; its audit is, to see why. When nothing can be written, no row says it was.
 
 ### 7.5 Listed, not written
 - Rows held by §7.2, each with its reason code, appear in a "Not transferred" list (screen + CSV).
@@ -896,10 +911,20 @@ Each step follows the usual cycle:
 7. (Revision 2.8) **Rewritten numbers.** The writers print a written value in their own format (for example `150.000000`
    becomes `120.000`); the value is the SOURCE value, the text width is kept. CAESAR II opening the file is the Owner's check
    (§12.6). A mixed v11/v14 pair is transferred only where the writers allow it (SIF: v11 on both sides).
+   (Review round 1) A SOURCE value the writer cannot print exactly in the field (more than its 6 significant digits, for
+   example 150.123456) is refused by the writer's own check and nothing is written; the screen says which value to untick.
+   CAESAR-made files fit the format (the four public fixtures were scanned).
 
 ---
 
 ## 14. Change log
+- **2.8 review round 1 (6 Dec 2026, PR 337):** the screen shows every tickable row and sends the tick list; inputs locked
+  while Write runs, a pick changed during a run stops it; a failed-proof file is not downloadable (§7.1, §7.4). The proof
+  adds the owners check and the compared-counts check; the audit names the writer rule and the user's choices; the map
+  download is bound to the new TARGET (§7.3, §7.4). The existing-field authorities are an explicit list of eight, without
+  `1B_EXISTING_BLOCK_FIXED_SLOT` (§7.2); restraints are written whole per paired record (§7.2). The report-of-this-map
+  check also compares the map's time, settings and counts (§7.1). N11: every limit state is named in the counts line.
+  §13.7: values the writer cannot print exactly are refused.
 - **2.8 (6 Dec 2026, M3a):** transfer into existing TARGET fields (§7.1, §7.2, §7.4, §7.5 as built): `transfer.js`
   (plan, write through Writer 1C, automatic proof), `transfer-worker.js`, U2 screen `transfer-view.js` (families, rows
   with ticks, node-name overwrite and SIF piping-code opt-ins, Write, proof lines, downloads of the new CII, the audit
