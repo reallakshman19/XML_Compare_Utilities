@@ -20,6 +20,7 @@
  * Input: CII text (latin1). Output: { state: 'READ' | 'BLOCKED', code, conflicts, version, nozzleCount, hangerCount,
  *   nozzles: Map(node -> [record]), hangers: Map(node -> [record]), hangerNodes: [node, ...] }. */
 import { decodeCiiNumericRow } from '../../../../../parser/fixed-field.js';
+import { rowValueSpans } from './record-spans.js';
 
 export const MISCEL_VERSIONS = Object.freeze([11]);
 export const NOZZLE_SHAPE = Object.freeze([6, 6, 4, 4]);
@@ -47,8 +48,8 @@ export function nozzleLabel(i) {
 
 function indexLines(text) {
   const out = []; const re = /\r?\n/g; let start = 0; let m;
-  while ((m = re.exec(text))) { out.push({ text: text.slice(start, m.index), line: out.length + 1 }); start = m.index + m[0].length; }
-  out.push({ text: text.slice(start), line: out.length + 1 });
+  while ((m = re.exec(text))) { out.push({ text: text.slice(start, m.index), line: out.length + 1, start }); start = m.index + m[0].length; }
+  out.push({ text: text.slice(start), line: out.length + 1, start });
   return out;
 }
 function sectionRows(lines, name, keepBlank) {
@@ -107,14 +108,14 @@ export function readMiscelRecords(text) {
   const blocks = new Map(); let at = 0;
   for (const [name, shape] of plan) {
     const span = rows.slice(at, at + shape.length); at += shape.length;
-    const values = [];
+    const values = [], spans = [];
     for (let r = 0; r < shape.length; r += 1) {
-      if (shape[r] === 'T') { values.push(span[r].text.trim()); continue; }
+      if (shape[r] === 'T') { values.push(span[r].text.trim()); spans.push(null); continue; }
       const row = decodeCiiNumericRow(span[r].text);
       if (!row || row.length !== shape[r] || !row.every(Number.isFinite)) { fail('MISCEL_ROW_UNREADABLE', { block: name, line: span[r].line }); return result(); }
-      values.push(...row);
+      values.push(...row); spans.push(...rowValueSpans(span[r], row));   // M3b: each value's byte span (record-spans.js)
     }
-    blocks.set(name, { values, lines: [span[0].line, span[span.length - 1].line] });
+    blocks.set(name, { values, spans, lines: [span[0].line, span[span.length - 1].line] });
   }
 
   const nozzles = new Map();
@@ -122,7 +123,8 @@ export function readMiscelRecords(text) {
     const b = blocks.get('NOZZLE ' + (k + 1));
     if (!isNode(b.values[0])) { fail('MISCEL_NOZZLE_NODE_UNREADABLE', { nozzle: k + 1 }); return result(); }
     const node = String(b.values[0]);
-    const entry = Object.freeze({ node, index: k + 1, values: Object.freeze(b.values.slice(1)), lines: Object.freeze(b.lines),
+    const entry = Object.freeze({ node, index: k + 1, values: Object.freeze(b.values.slice(1)), valueSpans: Object.freeze(b.spans.slice(1)),
+      lines: Object.freeze(b.lines),
       witness: 'MISCEL_1 nozzle ' + (k + 1) + ', CII lines ' + b.lines[0] + '-' + b.lines[1] });
     nozzles.set(node, [...(nozzles.get(node) || []), entry]);
   }
@@ -134,7 +136,9 @@ export function readMiscelRecords(text) {
       const node = String(nodes[k]); hangerNodes.push(node);
       const h = blocks.get('HANGER ' + (k + 1)), free = blocks.get('IHGRFREE ' + (k + 1));
       const packed = PACKED_ARRAYS.map((name) => blocks.get(name).values[k]);
+      const packedSpans = PACKED_ARRAYS.map((name) => blocks.get(name).spans[k]);
       const entry = Object.freeze({ node, index: k + 1, values: Object.freeze([...h.values, ...free.values, ...packed]),
+        valueSpans: Object.freeze([...h.spans, ...free.spans, ...packedSpans]),
         lines: Object.freeze(h.lines),
         witness: 'MISCEL_1 hanger ' + (k + 1) + ' (IHGRNODE ' + node + '), CII lines ' + h.lines[0] + '-' + h.lines[1] + ', IHGRFREE line ' + free.lines[0] });
       hangers.set(node, [...(hangers.get(node) || []), entry]);

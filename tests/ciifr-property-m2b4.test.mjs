@@ -145,7 +145,9 @@ test('field edits: one changed row each, with the value names; TAG compared as t
   const rep = await report(BASE, edited);
   assert.deepEqual(rowsOf(rep, 'Hangers').map(row).sort(), [['Hanger TAG', OUTCOME.CHANGED, 'H' + E2.to, 'HX', ''],
     ['Hanger cold load', OUTCOME.CHANGED, '0', '3', '3']].sort());
-  assert.deepEqual(rowsOf(rep, 'Nozzles').map(row), [['Nozzle row 1 field 2', OUTCOME.CHANGED, '1', '7', '6']]);
+  // Nozzle value 2 is the vessel node: compared through the map, so no numeric delta (M3b review round 1, N5).
+  assert.deepEqual(rowsOf(rep, 'Nozzles').map(row), [['Nozzle row 1 field 2', OUTCOME.CHANGED, '1', '7', '']]);
+  assert.equal(rowsOf(rep, 'Nozzles')[0].fieldKind, 'node');
   assert.deepEqual(rowsOf(rep, 'Equipment').map(row), [['Equipment row 1 field 6', OUTCOME.CHANGED, '5', '8', '3']]);
   assert.match(rowsOf(rep, 'Nozzles')[0].sourceWitness, /^MISCEL_1 nozzle 1, CII lines \d+-\d+$/);
   assert.match(rowsOf(rep, 'Hangers').find((r) => r.property === 'Hanger TAG').sourceWitness, /^MISCEL_1 hanger 1 \(IHGRNODE \d+\), CII lines/);

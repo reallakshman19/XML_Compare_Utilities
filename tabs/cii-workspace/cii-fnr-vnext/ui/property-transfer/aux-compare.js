@@ -44,14 +44,15 @@ function fieldItems(fields, indexes, s, t, base) {
     if (f.kind === 'node') {
       const offA = a ? a - Number(s.to) : null, offB = b ? b - Number(t.to) : null;
       return { ...base, property: f.label + ' (offset from TO)', outcome: offA === offB ? SAME : CHANGED,
-        sourceValue: offsetText(a, s.to), targetValue: offsetText(b, t.to), delta: '' };
+        sourceValue: offsetText(a, s.to), targetValue: offsetText(b, t.to), delta: '', fieldKind: 'node' };
     }
     if (f.kind === 'text') {
-      return { ...base, property: f.label, outcome: a === b ? SAME : CHANGED, sourceValue: a, targetValue: b, delta: '' };
+      return { ...base, property: f.label, outcome: a === b ? SAME : CHANGED, sourceValue: a, targetValue: b, delta: '', fieldKind: 'text' };
     }
     const changed = Math.abs(a - b) > VALUE_TOLERANCE;
+    // M3b: a number's TARGET field (byte span) and the SOURCE number, so the transfer writes it without reading labels.
     return { ...base, property: f.label, outcome: changed ? CHANGED : SAME, sourceValue: String(a), targetValue: String(b),
-      delta: changed ? String(Number((b - a).toPrecision(12))) : '' };
+      delta: changed ? String(Number((b - a).toPrecision(12))) : '', sourceNumber: a, targetSpan: t.valueSpans?.[indexes[k]] ?? null };
   });
 }
 

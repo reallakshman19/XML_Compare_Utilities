@@ -19,6 +19,14 @@ export const REASON_TEXT = Object.freeze({
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
   NOT_PICKED: 'family not picked',
+  // M3b: record fields
+  RECORD_NODE_FIELD_NEVER_WRITTEN: 'a node number in a record is never written',
+  RECORD_TEXT_FIELD_NOT_WRITTEN: 'text fields (flange name, hanger TAG and GUID) are not written',
+  RECORD_FIELD_NOT_FIXED_WIDTH: 'the TARGET record row is not in fixed columns, so its field cannot be placed',
+  RECORD_VALUE_NOT_EXACT_IN_FIELD: 'this TARGET field cannot hold the SOURCE value exactly in its own style (too many digits, '
+    + 'not a whole number for an integer field, or it would touch the number before it)',
+  RECORD_TARGET_NUMBERS_TOUCH: 'in TARGET this number touches the one before it (as CAESAR writes some v14 rows); a space would '
+    + 'change how the CII Workspace reads the record (note 13.8)',
 });
 export const reasonText = (code) => (code ? String(code).split(', ').map((c) => REASON_TEXT[c] || c).join('; ') : '');
 
@@ -31,6 +39,12 @@ export function refusalText(error) {
     return 'Transfer refused: the SOURCE value of ' + exact[2] + ' on element ' + (Number(exact[1]) + 1)
       + ' has more digits than the CII field can hold exactly. Untick that row and press Write again. (' + code + ')';
   }
+  const record = /^(CIIFR_M3B_[A-Z_]+)/.exec(code)?.[1];
+  const words = { CIIFR_M3B_STALE_TARGET_HASH: 'TARGET is not the file the map was made of',
+    CIIFR_M3B_TARGET_FIELD_CHANGED: 'a TARGET record field is not what the report read',
+    CIIFR_M3B_FIELDS_OVERLAP: 'two record changes fall on one field',
+    CIIFR_M3B_ROW_NOT_REREADABLE: 'a written record row would not read back the same' }[record];
+  if (words) return 'Transfer refused: ' + words + '. Nothing was written. (' + code + ')';
   return 'Transfer refused: ' + code;
 }
 
@@ -51,7 +65,8 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       const L = await lib();
       if (state.report !== report) return;
       state.keys = L.transferRowKeys(report);
-      // Every changed / only-in-SOURCE row of a writable family starts ticked, except a reversed element (§7.2: own tick).
+      // Every row the screen offers (L.transferTickable: changed or only in SOURCE; a record row only when the record writer
+      // would write it) starts ticked, except a reversed element (§7.2: own tick).
       report.rows.forEach((row, i) => { if (L.transferTickable(row)) state.ticks.set(state.keys[i], !/^reversed/.test(row.mapStatus || '')); });
     }
     status(report ? 'Pick the families to write, untick any row, then press Write. SOURCE and TARGET are never changed.'
