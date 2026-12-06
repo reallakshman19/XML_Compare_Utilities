@@ -178,13 +178,14 @@ test('forces in the report (T.CII self-pair): 6 x 55 compared, no row, counted i
   const aux = ['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces'].reduce((n, f) => n + rep.counts[f].compared, 0);
   assert.equal(rep.comparedPropertyCount, rep.engine.comparedPropertyCount + aux);
 });
-test('a family that cannot be read is BLOCKED on the side that cannot be read; the report names what is not compared yet', async () => {
+test('a family that cannot be read is BLOCKED on the side that cannot be read; no "not compared yet" line is left (M2b-4)', async () => {
   const s = readAuxRecords(SRC3, 'DISPLMNT');
   const broken = { ...s, state: 'BLOCKED', code: 'DISPLMNT_POINTER_SHARED' };
   assert.deepEqual(compareNodeVectors('DISPLMNT', 'Displacements', identity(s), broken, s, () => '').blocked,
     { family: 'Displacements', state: 'BLOCKED', reason: 'SOURCE DISPLMNT_POINTER_SHARED' });
   const { rep } = await report(RMS, RMS);
-  assert.ok(rep.limitations.some((l) => l.startsWith('Hangers, nozzles and equipment (note 6.2 row 10) are not compared yet')));
+  assert.ok(!rep.limitations.some((l) => /not compared yet/.test(l)));
+  assert.ok(rep.limitations.some((l) => l.startsWith('Hanger presence and count at a node come from the engine')));
   assert.ok(!rep.limitations.some((l) => /^Displacements, forces, hangers/.test(l)));
   assert.deepEqual([rep.counts.Displacements.compared, rep.counts.Forces.compared], [0, 0]);
 });

@@ -8,15 +8,20 @@
  *   { kind:'FRAME_SHIFT', by:[dx,dy,dz] }       moves every COORDS row (the whole model in the plant frame)
  *   { kind:'DELETE_END_ELEMENT', element }      removes an element whose one end has no other element
  *   { kind:'RENUMBER', from, add, aux? }        node numbers >= from get + add (ELEMENTS FROM/TO and COORDS; with
- *                                               aux:true also the bend, displacement and force node fields)
+ *                                               aux:true also the bend, displacement, force, equipment, nozzle and
+ *                                               hanger node fields)
  *   { kind:'REVERSE_ELEMENT', element }         stores the element TO->FROM (ends swapped, delta negated)
- * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT):
+ * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT, EQUIPMNT):
  *   { kind:'AUX_RECORD_FIELD', section, element, row, field, value }  a field of the record the element points to
  *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
  *   { kind:'AUX_POINTER_SWAP', section, a, b }   swaps two elements' pointers and their records (content per element kept)
  *   { kind:'AUX_RECORD_ADD', section, element, rows:[[...],...] }     appends a record, points the element at it, +1 CONTROL
  *   { kind:'AUX_RECORD_DELETE', section, element }   deletes the element's record as a writer would: pointer 0, later
  *                                                    pointers -1, -1 CONTROL (AUX_POINTER_SET 0 leaves the record unreferenced)
+ * Nozzle and hanger records (section MISCEL_1, note §6.2.4; v11):
+ *   { kind:'MISCEL_SET', nozzles:[{ node, values:[19] }], hangers:[{ node, hgrdat:[11], tag, guid, free:[4], num, table,
+ *     short, cn }] }   rewrites the nozzle and hanger rows of MISCEL_1 (RRMAT and run-option rows kept) and CONTROL
+ *                      NUMNOZ / NOHGRS, as the layout lays them out
  * DELETE_END_ELEMENT and RENUMBER change ELEMENTS, CONTROL and COORDS (geometry for the map); RENUMBER with aux:true also
  * changes the bend, displacement and force node fields. The restraint and other auxiliary sections are not renumbered here.
  * The auxiliary layout below is written down here on its own (not imported from aux-records.js), so the tests check the
@@ -32,7 +37,14 @@ const AUX = Object.freeze({
   // Displacements and forces (note §6.2.3): 2 slots x [node line, 9 lines of 6]; the node lines are node fields.
   DISPLMNT: { rows: { 11: 20, 14: 20 }, pointerRow: 12, pointerField: 4, control: [1, 4], nodeFields: [[0, 0], [10, 0]] },
   FORCMNT: { rows: { 11: 20, 14: 20 }, pointerRow: 12, pointerField: 5, control: [1, 5], nodeFields: [[0, 0], [10, 0]] },
+  // Equipment (note §6.2.4): 6 rows of 6, 6, 5, 6, 6, 5 numbers; value 1 is the node.
+  EQUIPMNT: { rows: { 11: 6 }, pointerRow: 14, pointerField: 2, control: [3, 0], nodeFields: [[0, 0]] },
 });
+// MISCEL_1 (note §6.2.4), written down here on its own: per nozzle 4 rows (6, 6, 4, 4; the node first); with hangers the
+// 2 default rows, IHGRNODE packed 6 a row, per hanger HGRDAT (6, 5) + TAG + GUID, IHGRFREE (4) per hanger, then IHGRNUM,
+// IHGRTABLE, IHGRSHORT and IHGRCN packed; the RRMAT rows before and the 4 run-option rows after are kept.
+const MISCEL_RUN_OPTION_ROWS = 4;
+const HANGER_DEFAULT_ROWS = [[1, 25, 0, 9999.99, 1, 1], [1, 0, 1, 1, 1]];
 /** The CII version of the lines (VERSION row 1, second number), e.g. 11 or 14. */
 function versionOf(lines) {
   const at = lines.findIndex((l) => l.trim() === '#$ VERSION');
@@ -149,6 +161,58 @@ function renumberAux(lines, edit) {
   return changed;
 }
 
+const realRow = (values) => '  ' + values.map(formatCiiField).join('');
+const integerRow = (values) => '  ' + values.map((v) => String(Math.round(v)).padStart(WIDTH, ' ')).join('');
+const packedRows = (values) => Array.from({ length: Math.ceil(values.length / 6) }, (_, r) => integerRow(values.slice(r * 6, r * 6 + 6)));
+function miscelRange(lines) {
+  const range = sectionAt(lines, 'MISCEL_1'), control = sectionAt(lines, 'CONTROL').start;
+  let end = range.end;
+  while (end > range.start && !lines[end - 1].trim()) end--;
+  const counts = [0, 1, 2].map((f) => readField(lines[control], f));
+  return { start: range.start, end, control, numelt: counts[0], numnoz: counts[1], nohgrs: counts[2], rrmat: Math.ceil(counts[0] / 6) };
+}
+function miscelSet(lines, edit) {
+  const m = miscelRange(lines), nozzles = edit.nozzles || [], hangers = edit.hangers || [];
+  if (versionOf(lines) !== 11) throw new Error('SYNTHETIC_MISCEL_VERSION_NOT_MEASURED:v' + versionOf(lines));
+  if (m.end - m.start < m.rrmat + MISCEL_RUN_OPTION_ROWS) throw new Error('SYNTHETIC_MISCEL_ROWS_SHORT');
+  const middle = [];
+  for (const n of nozzles) {
+    if (n.values?.length !== 19) throw new Error('SYNTHETIC_NOZZLE_SHAPE');
+    const v = [Number(n.node), ...n.values];
+    middle.push(realRow(v.slice(0, 6)), realRow(v.slice(6, 12)), realRow(v.slice(12, 16)), realRow(v.slice(16, 20)));
+  }
+  if (hangers.length) {
+    middle.push(...HANGER_DEFAULT_ROWS.map(realRow), ...packedRows(hangers.map((h) => Number(h.node))));
+    for (const h of hangers) {
+      if (h.hgrdat?.length !== 11 || h.free?.length !== 4) throw new Error('SYNTHETIC_HANGER_SHAPE');
+      middle.push(realRow(h.hgrdat.slice(0, 6)), realRow(h.hgrdat.slice(6)), '  ' + String(h.tag ?? ''), '  ' + String(h.guid ?? ''));
+    }
+    for (const h of hangers) middle.push(integerRow(h.free));
+    for (const name of ['num', 'table', 'short', 'cn']) middle.push(...packedRows(hangers.map((h) => Number(h[name] ?? 0))));
+  }
+  const at = m.start + m.rrmat, removed = m.end - MISCEL_RUN_OPTION_ROWS - at;
+  lines.splice(at, removed, ...middle);
+  writeInteger(lines, m.control, 1, nozzles.length);
+  writeInteger(lines, m.control, 2, hangers.length);
+  return { ...edit, rowsRemoved: removed, rowsWritten: middle.length };
+}
+// RENUMBER aux:true: the nozzle node (value 1 of each nozzle) and the IHGRNODE list.
+function renumberMiscel(lines, edit) {
+  let m;
+  try { m = miscelRange(lines); } catch { return 0; }
+  let changed = 0;
+  for (let k = 0; k < m.numnoz; k++) {
+    const row = m.start + m.rrmat + 4 * k, n = readField(lines[row], 0);
+    if (n >= edit.from) { writeField(lines, row, 0, n + edit.add); changed++; }
+  }
+  const first = m.start + m.rrmat + 4 * m.numnoz + HANGER_DEFAULT_ROWS.length;
+  for (let k = 0; k < m.nohgrs; k++) {
+    const row = first + Math.floor(k / 6), n = readField(lines[row], k % 6);
+    if (n >= edit.from) { writeInteger(lines, row, k % 6, n + edit.add); changed++; }
+  }
+  return changed;
+}
+
 function elements(lines) {
   const { start, end } = sectionAt(lines, 'ELEMENTS');
   const count = (end - start) / ROWS;
@@ -229,12 +293,14 @@ export function makeSyntheticPair(text, edits = []) {
         if (n >= edit.from) { writeField(lines, el.row, f, n + edit.add); changed++; }
       }
       for (const c of coordsRows(lines)) if (c.node >= edit.from) { c.node += edit.add; writeCoords(lines, c); }
-      manifest.push({ ...edit, fieldsChanged: changed, ...(edit.aux ? { auxFieldsChanged: renumberAux(lines, edit) } : {}) });
+      manifest.push({ ...edit, fieldsChanged: changed, ...(edit.aux ? { auxFieldsChanged: renumberAux(lines, edit) + renumberMiscel(lines, edit) } : {}) });
     } else if (edit.kind === 'REVERSE_ELEMENT') {
       const el = elementAt(lines, edit.element);
       const v = [0, 1, 2, 3, 4].map((f) => readField(lines[el.row], f));
       [v[1], v[0], -v[2], -v[3], -v[4]].forEach((value, f) => writeField(lines, el.row, f, value));
       manifest.push({ ...edit, from: String(el.from), to: String(el.to) });
+    } else if (edit.kind === 'MISCEL_SET') {
+      manifest.push(miscelSet(lines, edit));
     } else if (edit.kind.startsWith('AUX_')) {
       manifest.push(auxEdit(lines, edit));
     } else throw new Error('SYNTHETIC_EDIT_KIND_UNKNOWN:' + edit.kind);
