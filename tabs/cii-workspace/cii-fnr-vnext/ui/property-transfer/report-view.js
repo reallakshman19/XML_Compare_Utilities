@@ -16,13 +16,21 @@ export const OUTCOME_FILTERS = {
   all: () => true,
 };
 
-/** The counts line: per family the differences, then held and not-mapped records in brackets (never "0" alone). */
+/** The counts line: per family the differences, then held and not-mapped records in brackets (never "0" alone). A family
+ * the files leave wholly uncompared says so; one compared in part shows its count and the part not compared (N4). */
 export function familySummary(report) {
+  // Every limit's state, once each (review round 1 of PR 337, N11: a second limit must not hide its state).
+  // A reason may itself hold '; ', so the states are matched as words in capitals before a colon (BLOCKED, NOT MEASURED).
+  const limit = (c) => {
+    const states = [...c.notCompared.matchAll(/(?:^|; )([A-Z][A-Z ]*[A-Z])(?=:|$|; )/g)].map((m) => m[1]);
+    return states.length ? [...new Set(states)].join(', ') : c.notCompared.split(':')[0];
+  };
   return report.counts ? Object.entries(report.counts).map(([family, c]) => family === 'Not compared'
     ? family + ' ' + (c.notMapped + c.onlyInSource + c.onlyInTarget)
-    : c.notCompared ? family + ' not compared (' + c.notCompared.split(':')[0] + ')'
+    : c.notCompared && !c.compared ? family + ' not compared (' + limit(c) + ')'
     : family + ' ' + (c.changed + c.onlyInSource + c.onlyInTarget) + (c.held ? ' (+' + c.held + ' held)' : '')
-      + (c.notMapped ? ' (+' + c.notMapped + ' not mapped)' : '')).join(' · ') : '';
+      + (c.notMapped ? ' (+' + c.notMapped + ' not mapped)' : '')
+      + (c.notCompared ? ' (part not compared: ' + limit(c) + ')' : '')).join(' · ') : '';
 }
 
 /** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. */
@@ -33,6 +41,9 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
   if (!area || !mapApi?.pair) return { getState: () => ({ mounted: false }) };
   const $ = (s) => area.querySelector(s);
   const state = { report: null, pair: null, selected: null, run: 0, lib: null, worker: null, job: null };
+  // M3a: the transfer screen hears of every report (and of its end when the map changes).
+  const reportListeners = new Set();
+  const tell = (report, pair) => { for (const listener of reportListeners) listener(report, pair); };
   const status = (text) => { $('[data-cr-status]').textContent = text; };
   // The text helpers (CSV, JSON, raw CII rows) load on the page; the engine (report.js) only in the Worker or the fallback.
   const lib = async () => (state.lib ||= await import(rootModuleUrl(HERE + 'report-text.js')));
@@ -46,6 +57,7 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
     if (ready) ensureWorker();
     status(ready ? 'Map ready. Press Compare to build the report.' : 'Map the two files first.');
     render();
+    tell(null, null);
   }
 
   // One Worker, started as soon as a map is ready so its ~40 engine modules load while the user reads the map.
@@ -104,6 +116,7 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
     if (!pair?.map) { status('Map the two files first.'); return; }
     const run = ++state.run;
     state.report = null; state.selected = null; render();
+    tell(null, null);
     status('Comparing… starting.');
     const t0 = performance.now();
     let report, where = 'in the background';
@@ -129,6 +142,7 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
     const compared = report.comparedPropertyCount ?? report.engine.comparedPropertyCount;
     status('Report ready (' + where + ', ' + ms + ' ms). ' + (compared ?? 'An unknown number of') + ' properties compared. Nothing was written.');
     render();
+    tell(report, pair);
   }
 
   function cell(tr, text) { const td = document.createElement('td'); td.textContent = text ?? ''; tr.append(td); return td; }
@@ -202,5 +216,5 @@ export function mountCiifrReport(panel, mapApi, options = {}) {
   mapApi.onMapChange?.(stale);
   stale();
   return { getState: () => ({ mounted: true, rows: state.report?.rows.length ?? null, counts: state.report?.counts || null }),
-    report: () => state.report };
+    report: () => state.report, onReport: (listener) => { reportListeners.add(listener); } };
 }
