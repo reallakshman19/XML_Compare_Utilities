@@ -148,7 +148,7 @@
 </div>
 <div data-ct>
 <h3>Transfer · write the picked SOURCE values into a new TARGET copy</h3>
-<p class="hint">Only fields TARGET already has get a new value (process, pipe wall, restraint values of a paired record, rigid weight, node names, SIF values, and the number fields of records TARGET already has: bends, reducers, flanges, allowables, displacements, forces, hangers, nozzles, equipment). SOURCE and TARGET are never changed: the result is a new file, proved automatically after writing. Adding or removing records comes in a later step.</p>
+<p class="hint">Only fields TARGET already has get a new value (process, pipe wall, restraint values of a paired record, rigid weight, node names, SIF values, and the number fields of records TARGET already has: bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment are compared, not written yet). SOURCE and TARGET are never changed: the result is a new file, proved automatically after writing. Adding or removing records comes in a later step.</p>
 <fieldset class="ct-families"><legend>Families</legend>
 <label><input type="checkbox" data-ct-family value="Process" checked> Process (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Pipe size and wall" checked> Pipe size and wall (<span data-ct-n>0</span>)</label>
@@ -165,8 +165,6 @@
 <label><input type="checkbox" data-ct-family value="Displacements"> Displacements (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Forces"> Forces (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Hangers"> Hangers (<span data-ct-n>0</span>)</label>
-<label><input type="checkbox" data-ct-family value="Nozzles"> Nozzles (<span data-ct-n>0</span>)</label>
-<label><input type="checkbox" data-ct-family value="Equipment"> Equipment (<span data-ct-n>0</span>)</label>
 </fieldset>
 <div class="cm-toolbar">
 <label><input type="checkbox" data-ct-names> overwrite TARGET node names that are not blank</label>

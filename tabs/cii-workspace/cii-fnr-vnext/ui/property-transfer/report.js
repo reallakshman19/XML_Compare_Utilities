@@ -27,7 +27,8 @@ import { NODE_MAP_SCHEMA, STATUS, ELEMENT_STATUS, nodeCorrespondence, readCiiFor
 import { latin1Text } from './report-text.js';
 import { readAuxRecords, presentUnmeasuredFamilies } from './aux-records.js';
 import { compareAuxFamily } from './aux-compare.js';
-import { compareNodeVectors, compareNodeRecords, LABEL } from './vector-compare.js';
+import { compareNodeVectors, compareNodeRecords, LABEL, NODE_VALUES } from './vector-compare.js';
+import { planRecordField, RECORD_FAMILIES } from './record-writer.js';
 import { readMiscelRecords } from './miscel-records.js';
 export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
@@ -401,7 +402,8 @@ function reportFromContext(context, options) {
   };
   if (nozzleBlock) auxBlocked.push({ family: 'Nozzles', state: 'BLOCKED', reason: nozzleBlock });
   else {
-    takeNodeItems('Nozzles', compareNodeRecords({ family: 'Nozzles', noun: 'Nozzle', section: 'MISCEL_1', label: LABEL.NOZZLE },
+    takeNodeItems('Nozzles', compareNodeRecords({ family: 'Nozzles', noun: 'Nozzle', section: 'MISCEL_1', label: LABEL.NOZZLE,
+      nodeValues: NODE_VALUES.NOZZLE },
       nodePairs, sourceMiscel.nozzles, targetMiscel.nozzles, nodeStatus).items, false);
   }
   // Hanger fields: only where the engine's hanger custody read the same IHGRNODE row (layout and nodes), so the field rows
@@ -422,7 +424,7 @@ function reportFromContext(context, options) {
   if (hangerFieldBlock) auxBlocked.push({ family: 'Hangers', state: 'BLOCKED', reason: 'hanger fields: ' + hangerFieldBlock });
   else {
     takeNodeItems('Hangers', compareNodeRecords({ family: 'Hangers', noun: 'Hanger', section: 'MISCEL_1', label: LABEL.HANGER,
-      presence: false }, nodePairs, sourceMiscel.hangers, targetMiscel.hangers, nodeStatus).items, true);
+      presence: false, nodeValues: NODE_VALUES.HANGER }, nodePairs, sourceMiscel.hangers, targetMiscel.hangers, nodeStatus).items, true);
   }
   // Families without a measured layout: a file that has any record of them is named, never "0 differences".
   const unmeasured = new Map();
@@ -479,6 +481,13 @@ function reportFromContext(context, options) {
   }
 
   rows.sort(compareRows);
+  // M3b (review round 1, S3 and N2): a changed record row the record writer would not write carries its reason, so the
+  // transfer screen offers no tick for it and lists it with that reason.
+  for (const r of rows) {
+    if (!RECORD_FAMILIES.includes(r.family) || r.outcome !== OUTCOME.CHANGED || /presence$/i.test(r.property)) continue;
+    const planned = planRecordField(r, target.bytes);
+    if (planned.reason) r.recordReason = planned.reason;
+  }
   // Families the engine could not compare for these two files (e.g. restraint data not qualified on one side):
   // "0 differences" there would be a false "same", so the report names them (review round 1, S2).
   const familyLimits = (deltas.limitations || []).filter((l) => ENGINE_LIMIT_FAMILY[l.family] && ['BLOCKED', 'LIMITED'].includes(l.comparisonState))

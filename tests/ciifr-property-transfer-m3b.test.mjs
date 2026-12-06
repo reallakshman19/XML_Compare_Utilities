@@ -1,5 +1,5 @@
 // CIIFR Compare & Transfer M3b: transfer into the existing number fields of the records TARGET already has (bends, reducers,
-// flanges, allowables, displacements, forces, hangers, nozzles, equipment), with the M3a proof.
+// flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written), with the M3a proof.
 // Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.9, §7.2 (M3b), §7.4, §7.5. The expected values come from the edits (each names its
 // record, field and value on its own); the written bytes are checked against SOURCE and TARGET outside the transfer code.
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { readCiiForMap, mapCiiPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/map.js';
 import { makeSyntheticPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/synthetic-pair.js';
 import { buildCompareContext, buildCompareReport } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report.js';
-import { runTransfer, planTransfer, writeTransfer, proveTransfer, TRANSFER_FAMILIES } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer.js';
+import { runTransfer, planTransfer, writeTransfer, proveTransfer, transferRowKeys, TRANSFER_FAMILIES } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer.js';
 import { formatLike, planRecordField, applyRecordFields, RECORD_RULE, RECORD_NOT_WRITTEN, RECORD_FAMILIES } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/record-writer.js';
 import { rowValueSpans, columnSpan } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/record-spans.js';
 import { readAuxRecords } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/aux-records.js';
@@ -70,6 +70,11 @@ test('a value is printed in the style of the field it replaces, the same width; 
   assert.equal(formatLike('     0.000000', 123.4567), null);                             // 7 significant digits: not exact
   assert.equal(formatLike('   3.778222E+01', 1.23456789), null);
   assert.equal(formatLike('     0.000000', NaN), null);
+  // Integer fields (the hanger I13 fields; review round 1, S2): a whole number, printed as one; anything else refused.
+  assert.equal(formatLike('            0', 2), '            2');
+  assert.equal(formatLike('              1', 170), '            170');
+  assert.equal(formatLike('            0', 2.5), null);
+  assert.equal(formatLike('            0', 2.0000001), null);
 });
 
 test('record spans: a row in fixed columns gives each value its span; a row that is not gives none', () => {
@@ -157,17 +162,44 @@ const equipment = (node, last = 5) => [[node, 1, 2, 3, 4, last], [0, 0, 0, 0, 0,
 const withRecords = (t, { nozzles = [], hangers = [], equip = [] }) => makeSyntheticPair(t, [{ kind: 'MISCEL_SET', nozzles, hangers },
   ...equip.map(([el, rows]) => ({ kind: 'AUX_RECORD_ADD', section: 'EQUIPMNT', element: el, rows }))]).text;
 
-test('hanger, nozzle and equipment fields go back to SOURCE (synthetic v11 records); node and text fields never written', async () => {
+const state = (result, family, property) => { const r = result.rows.find((x) => x.family === family && x.property === property); return r && [r.state, r.reason]; };
+
+test('hanger fields go back to SOURCE (synthetic v11): integers stay integers; node, text, nozzle and equipment fields are not written', async () => {
   const S = withRecords(RMS, { nozzles: [nozzle(E1.to, 1)], hangers: [hanger(E2.to, 0)], equip: [[E1.number, equipment(E1.to, 5)]] });
-  const T = withRecords(RMS, { nozzles: [nozzle(E1.to, 7)], hangers: [{ ...hanger(E2.to, 40), tag: 'X', short: 0 }], equip: [[E1.number, equipment(E1.to, 9)]] });
+  const T = withRecords(RMS, { nozzles: [nozzle(E1.to, 7)], equip: [[E1.number, equipment(E1.to, 9)]],
+    hangers: [{ ...hanger(E2.to, 40), tag: 'X', short: 0, free: [Number(E1.to), 0, 2, 0], cn: Number(E1.from) }] });
   assert.equal(readMiscelRecords(T).state, 'READ');
   const { result, tb } = await transfer(S, T);
-  assert.deepEqual(written(result).map(([f]) => f).sort(), ['Equipment', 'Hangers', 'Hangers', 'Nozzles']);
-  assert.ok(written(result).some(([, p]) => p === 'Hanger IHGRSHORT'), 'a value in the packed rows shared by all hangers');
-  const tag = result.rows.find((r) => r.family === 'Hangers' && r.property === 'Hanger TAG');
-  assert.deepEqual([tag.state, tag.reason], ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.TEXT_FIELD]);
+  assert.deepEqual(written(result).sort(), [['Hangers', 'Hanger IHGRFREE 3'], ['Hangers', 'Hanger IHGRSHORT'], ['Hangers', 'Hanger stiffness']]);
+  // The I13 fields get whole numbers, right-aligned (review round 1, S2), never "1.00000".
+  const after = new Map(result.audit.changes.map((c) => [c.field, c.after]));
+  assert.match(after.get('Hanger IHGRSHORT'), /^ +1$/);
+  assert.match(after.get('Hanger IHGRFREE 3'), /^ +0$/);
+  // Node numbers inside the hanger (free anchor, connecting node) and the nozzle's vessel node are never written (S1).
+  assert.deepEqual(state(result, 'Hangers', 'Hanger IHGRFREE 1'), ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD]);
+  assert.deepEqual(state(result, 'Hangers', 'Hanger IHGRCN'), ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD]);
+  assert.deepEqual(state(result, 'Hangers', 'Hanger TAG'), ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.TEXT_FIELD]);
+  // Nozzles and equipment: compared, not written (their fields are not named by any CAESAR record in XCU).
+  assert.deepEqual(state(result, 'Nozzles', 'Nozzle row 1 field 2'), ['NOT_TRANSFERRED', 'NO_WRITER_FAMILY']);
+  assert.deepEqual(state(result, 'Equipment', 'Equipment row 1 field 6'), ['NOT_TRANSFERRED', 'NO_WRITER_FAMILY']);
   assert.deepEqual(failed(result.proof), []);
   assertRecordChanges(result, tb);
+});
+
+test('node numbers inside a hanger are compared through the map: a renumbered TARGET shows no difference, a stale number is listed, never written', async () => {
+  const at = (node) => String(Number(node) + 1000);
+  const S = withRecords(RMS, { nozzles: [nozzle(E1.to, Number(E1.from))], hangers: [{ ...hanger(E2.to), free: [Number(E1.from), 0, 0, 0], cn: Number(E1.from) }] });
+  const moved = makeSyntheticPair(RMS, [{ kind: 'RENUMBER', from: 1, add: 1000 }]).text;
+  const good = withRecords(moved, { nozzles: [nozzle(at(E1.to), Number(at(E1.from)))], hangers: [{ ...hanger(at(E2.to)), tag: 'H' + E2.to, guid: 'G' + E2.to, free: [Number(at(E1.from)), 0, 0, 0], cn: Number(at(E1.from)) }] });
+  const a = await transfer(S, good);
+  assert.deepEqual(a.result.rows.filter((r) => r.family === 'Hangers' || r.family === 'Nozzles').map((r) => r.property), []);
+  // TARGET still names the SOURCE numbers (no such node in TARGET): "changed", and the SOURCE number is never copied over.
+  const stale = withRecords(moved, { nozzles: [nozzle(at(E1.to), Number(E1.from))], hangers: [{ ...hanger(at(E2.to)), tag: 'H' + E2.to, guid: 'G' + E2.to, free: [Number(E1.from), 0, 0, 0], cn: Number(E1.from) }] });
+  const b = await transfer(S, stale);
+  assert.deepEqual(b.result.rows.filter((r) => r.family === 'Hangers').map((r) => [r.property, r.state, r.reason]).sort(), [
+    ['Hanger IHGRCN', 'NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD], ['Hanger IHGRFREE 1', 'NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD]]);
+  assert.deepEqual(b.result.rows.filter((r) => r.family === 'Nozzles').map((r) => [r.property, r.reason]), [['Nozzle row 1 field 2', 'NO_WRITER_FAMILY']]);
+  assert.equal(b.result.written, false);
 });
 
 test('a bend node field differs: listed, never written; a value with too many digits for the field: listed, nothing written', async () => {
@@ -183,7 +215,57 @@ test('a bend node field differs: listed, never written; a value with too many di
   const r = b.result.rows.find((x) => x.family === 'Bends');
   assert.deepEqual([r.state, r.reason], ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NOT_EXACT]);
   assert.equal(b.result.written, false);
+  // The report already says so: the screen offers no tick for it (review round 1, N2).
+  const { report } = await screenPlan(source, RMS);
+  const shown = report.rows.find((x) => x.family === 'Bends');
+  assert.deepEqual([shown.recordReason, transferTickable(shown)], [RECORD_NOT_WRITTEN.NOT_EXACT, false]);
   assert.ok(b.result.rows.every((x) => x.state !== 'WRITE'));
+});
+
+// The screen's way: the report's tickable rows are the tick list (transfer-view.js picks).
+async function screenPlan(sourceText, targetText) {
+  const { input } = setup(sourceText, targetText);
+  const context = await buildCompareContext(input);
+  const report = await buildCompareReport(input, { context, createdAt: 'T' });
+  const keys = transferRowKeys(report);
+  const planned = planTransfer(context, report, { families: ALL, tick: keys.filter((_, i) => transferTickable(report.rows[i])) });
+  return { report, planned, reason: (family, property) => planned.rows.find((r) => r.row.family === family && r.row.property === property)?.reason };
+}
+
+test('with the screen\'s tick list, a record row it never offers gets its own reason, not "unticked" (review round 1, S3)', async () => {
+  const el = firstWith(RMS, 'BEND');
+  const t = edited(RMS, [recordField('BEND', el.number, 0, 3, Number(el.to) + 1)]);
+  const a = await screenPlan(RMS, t);
+  assert.equal(a.reason('Bends', 'Bend node 1 (offset from TO)'), RECORD_NOT_WRITTEN.NODE_FIELD);
+  const S = withRecords(RMS, { hangers: [hanger(E2.to), hanger(E1.from)] });
+  const T = withRecords(RMS, { hangers: [{ ...hanger(E2.to), tag: 'X' }] });
+  const b = await screenPlan(S, T);
+  assert.equal(b.reason('Hangers', 'Hanger TAG'), RECORD_NOT_WRITTEN.TEXT_FIELD);
+  // The engine's hanger count row is no field: adding or removing a record is M4.
+  assert.equal(b.reason('Hangers', 'Hanger record count at node'), 'STRUCTURAL_M4');
+});
+
+test('S1 (v14): a TARGET field CAESAR wrote touching its neighbour is listed, not offered; forced anyway, the proof names the count that changed', async () => {
+  const rec = [...readAuxRecords(S1, 'BEND').byElement.values()][0];
+  const [a, b] = rec.valueSpans[2];                                   // bend angle 1: "-2.020200E+00", touching in S1
+  assert.equal(S1.slice(a, b), '-2.020200E+00');
+  const source = S1.slice(0, a) + ' 4.500000E+01' + S1.slice(b);
+  const { report, planned } = await screenPlan(source, S1);
+  const k = report.rows.findIndex((r) => r.family === 'Bends' && r.property === 'Bend angle 1');
+  assert.deepEqual([report.rows[k].recordReason, transferTickable(report.rows[k])], [RECORD_NOT_WRITTEN.TARGET_TOUCHING, false]);
+  assert.equal(planned.rows.find((r) => r.row === report.rows[k]).reason, RECORD_NOT_WRITTEN.TARGET_TOUCHING);
+  assert.equal(planned.writable, false);
+  // Written anyway (bypassing the plan), the engine's reader reads one more bend: the re-read fails and says which count.
+  const { input, sb, tb } = setup(source, S1);
+  const context = await buildCompareContext(input);
+  const rep = await buildCompareReport(input, { context, createdAt: 'T' });
+  const forced = planTransfer(context, rep, { families: ALL });
+  const row = forced.rows.find((r) => r.row.family === 'Bends' && r.row.property === 'Bend angle 1');
+  Object.assign(row, { state: 'WRITE', reason: null, record: { byteStart: a, byteEnd: b, before: '-2.020200E+00', after: ' 4.500000E+01', value: 45 } });
+  const w = await writeTransfer(context, { ...forced, writable: true }, tb, { source: 'a', target: 'b' });
+  const proof = await proveTransfer({ context, report: rep, planned: forced, written: w, sourceBytes: sb.slice(), targetBytes: tb.slice() });
+  assert.ok(failed(proof).includes('reread'));
+  assert.match(proof.checks.find((c) => c.id === 'reread').text, /record counts CHANGED: \w+ 28 -> 29/);
 });
 
 test('record families: unpicked, unticked and reversed rows follow the M3a rules', async () => {
@@ -231,7 +313,16 @@ test('proof: a record change at other bytes than planned fails "owners"; a recor
   const audit = { ...w.audit, changes: w.audit.changes.map((c) => ({ ...c, byteStart: c.byteStart + 1 })) };
   assert.ok(failed(await proveTransfer({ ...run, written: { ...w, audit } })).includes('owners'));
   // records only: an engine result where the plan asked for no engine operation fails the validators line
-  assert.ok(failed(await proveTransfer({ ...run, written: { ...w, applied: { validation: { status: 'PASS' } } } })).includes('validators'));
+  const unasked = await proveTransfer({ ...run, written: { ...w, applied: { validation: { status: 'PASS' } } } });
+  assert.ok(failed(unasked).includes('validators'));
+  assert.match(unasked.checks.find((c) => c.id === 'validators').text, /the engine wrote although no engine field was planned/);
+  // The audit's text must be the planned text and the bytes (review round 1, N1); one change per record row.
+  const wrongText = { ...w.audit, changes: w.audit.changes.map((c) => ({ ...c, after: c.after.replace(/\S/, '8') })) };
+  assert.ok(failed(await proveTransfer({ ...run, written: { ...w, audit: wrongText } })).includes('owners'));
+  const twice = { ...w.audit, changes: [...w.audit.changes, ...w.audit.changes] };
+  assert.ok(failed(await proveTransfer({ ...run, written: { ...w, audit: twice } })).includes('owners'));
+  const none = { ...w.audit, changes: [] };
+  assert.ok(failed(await proveTransfer({ ...run, written: { ...w, audit: none } })).includes('owners'));
   const tampered = w.bytes.slice(); tampered[w.audit.changes[0].byteEnd - 2] = 0x39;
   const proof = await proveTransfer({ ...run, written: { ...w, bytes: tampered } });
   assert.ok(failed(proof).includes('sha') && failed(proof).includes('recompare'));
@@ -244,7 +335,11 @@ test('the screen offers a record row only when it names its TARGET field and the
   assert.equal(transferTickable({ ...row, targetSpan: null }), false);
   assert.equal(transferTickable({ ...row, fieldKind: 'node' }), false);
   assert.equal(transferTickable({ ...row, property: 'Bend presence', outcome: 'only in SOURCE' }), false);
+  assert.equal(transferTickable({ ...row, recordReason: RECORD_NOT_WRITTEN.NOT_EXACT }), false);   // review round 1, N2
+  assert.equal(transferTickable({ ...row, family: 'Nozzles' }), false);
+  assert.equal(transferTickable({ ...row, family: 'Equipment' }), false);
   assert.deepEqual([...RECORD_FAMILIES], [...RECORD_TRANSFER_FAMILIES]);
+  assert.deepEqual([...RECORD_FAMILIES], ['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Hangers']);
   for (const code of Object.values(RECORD_NOT_WRITTEN)) assert.ok(REASON_TEXT[code], code);
   assert.equal(planRecordField({ family: 'Bends', property: 'Bend node 1 (offset from TO)', fieldKind: 'node' }, new Uint8Array(0)).reason,
     RECORD_NOT_WRITTEN.NODE_FIELD);

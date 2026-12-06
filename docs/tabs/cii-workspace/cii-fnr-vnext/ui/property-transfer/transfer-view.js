@@ -23,7 +23,10 @@ export const REASON_TEXT = Object.freeze({
   RECORD_NODE_FIELD_NEVER_WRITTEN: 'a node number in a record is never written',
   RECORD_TEXT_FIELD_NOT_WRITTEN: 'text fields (flange name, hanger TAG and GUID) are not written',
   RECORD_FIELD_NOT_FIXED_WIDTH: 'the TARGET record row is not in fixed columns, so its field cannot be placed',
-  RECORD_VALUE_NOT_EXACT_IN_FIELD: 'the SOURCE value has more digits than this TARGET field can hold exactly',
+  RECORD_VALUE_NOT_EXACT_IN_FIELD: 'this TARGET field cannot hold the SOURCE value exactly in its own style (too many digits, '
+    + 'not a whole number for an integer field, or it would touch the number before it)',
+  RECORD_TARGET_NUMBERS_TOUCH: 'in TARGET this number touches the one before it (as CAESAR writes some v14 rows); a space would '
+    + 'change how the CII Workspace reads the record (note 13.8)',
 });
 export const reasonText = (code) => (code ? String(code).split(', ').map((c) => REASON_TEXT[c] || c).join('; ') : '');
 
@@ -62,7 +65,8 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       const L = await lib();
       if (state.report !== report) return;
       state.keys = L.transferRowKeys(report);
-      // Every changed / only-in-SOURCE row of a writable family starts ticked, except a reversed element (§7.2: own tick).
+      // Every row the screen offers (L.transferTickable: changed or only in SOURCE; a record row only when the record writer
+      // would write it) starts ticked, except a reversed element (§7.2: own tick).
       report.rows.forEach((row, i) => { if (L.transferTickable(row)) state.ticks.set(state.keys[i], !/^reversed/.test(row.mapStatus || '')); });
     }
     status(report ? 'Pick the families to write, untick any row, then press Write. SOURCE and TARGET are never changed.'

@@ -1,5 +1,6 @@
-/* CIIFR Compare & Transfer, step M3a (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.8, §7): writes the picked SOURCE values
- * into the EXISTING fields of a new TARGET copy through the CII Workspace's own writer chain, then proves the result (§7.4).
+/* CIIFR Compare & Transfer, steps M3a and M3b (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.9, §7): writes the picked SOURCE
+ * values into the EXISTING fields of a new TARGET copy, then proves the result (§7.4). Engine fields go through the CII
+ * Workspace's own writer chain (M3a); the number fields of records TARGET already has are patched by record-writer.js (M3b).
  * SOURCE and TARGET bytes are never modified. Pure (no DOM): runs in transfer-worker.js or on the page.
  *
  * Chain (survey D:/t/m3a-measure/SURVEY.md §1-2; engine unchanged):
@@ -10,10 +11,12 @@
  * engine offers (restraint slot CREATE/CLEAR, Writer 2) is held for M4, and every row without a writer path is listed in
  * "Not transferred" with its reason (§7.5).
  *
- * Proof (§7.4): (1) the new TARGET re-reads with the same intake (version, element count, CONTROL counts as before);
- * (2) the saved map re-loads on the new TARGET with the same node pairs, and the compare report shows every written row
- * "same" and no row that was "same" before is now different; (3) every changed byte lies inside a span the writer reported
- * (the audit); (4) the writer's round-trip validation passed. */
+ * Proof (§7.4): (0) SOURCE and TARGET unchanged; the new file's sha256 hashed by the proof itself; (1) the new TARGET
+ * re-reads with the same intake (version, element count, record counts as before); (2) the saved map re-loads on the new
+ * TARGET with the same node pairs, and the compare report shows every written row "same" and no row that was "same" before
+ * is now different; (3) every changed byte lies inside a span the audit reports, and every audited change belongs to a
+ * ticked row (a record change: the planned change of its one row, same bytes and text); (4) the engine's round-trip
+ * validation passed (or, with record fields only, the engine wrote nothing). */
 import { createCiiWorkspaceReviewLedger } from '../../../cii-workspace-review.js';
 import { createCiiTransferPreview } from '../../../cii-workspace-transfer-plan.js';
 import { applyCiiTransferScope, createCiiTransferScopeSelection } from '../../../cii-workspace-transfer-scope.js';
@@ -32,7 +35,7 @@ export const TRANSFER_RESULT_SCHEMA = 'CIIFR.TransferResult.v1';
 export const NOT_TRANSFERRED = Object.freeze({
   UNTICKED: 'UNTICKED',
   RESTRAINT_GROUP_UNTICKED: 'RESTRAINT_GROUP_UNTICKED',     // a restraint record pair is written whole or not at all
-  NO_WRITER_FAMILY: 'NO_WRITER_FAMILY',                     // a family no writer covers (M3a: bends .. equipment; M3b writes them)
+  NO_WRITER_FAMILY: 'NO_WRITER_FAMILY',                     // a family no writer covers (after M3b: nozzles, equipment)
   GEOMETRY_NEVER_WRITTEN: 'GEOMETRY_NEVER_WRITTEN',         // node numbers, coordinates and deltas are never written (§7.2)
   ONLY_IN_TARGET_M4: 'ONLY_IN_TARGET_M4',                   // removing what is only in TARGET is M4 (§7.1)
   STRUCTURAL_M4: 'STRUCTURAL_M4',                           // presence rows and structural operations (new/removed records)
@@ -101,13 +104,14 @@ export function planTransfer(context, report, picks = {}) {
     if (row.outcome === OUTCOME.ONLY_TARGET) return listed(NOT_TRANSFERRED.ONLY_IN_TARGET_M4);
     if (!WRITABLE_OUTCOMES.has(row.outcome)) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
     if (/presence$/i.test(row.property)) return listed(NOT_TRANSFERRED.STRUCTURAL_M4);
+    // M3b: a record field is written by record-writer.js, not by the engine (its change is planned here, from TARGET's bytes).
+    // Its own reason (node, text, no span, not exact, touching) comes before the tick: the screen never offers such a row
+    // (review round 1, S3).
+    const record = RECORD_FAMILIES.includes(row.family) ? planRecordField(row, context.target.bytes) : null;
+    if (record?.reason) return listed(record.reason);
     if (/^reversed/.test(row.mapStatus || '') && !tickReversed.has(key)) return listed(NOT_TRANSFERRED.OWNER_REVERSED_NOT_TICKED);
     if (untick.has(key) || (tick && !tick.has(key))) return listed(NOT_TRANSFERRED.UNTICKED);
-    // M3b: a record field is written by record-writer.js, not by the engine (its change is planned here, from TARGET's bytes).
-    if (RECORD_FAMILIES.includes(row.family)) {
-      const record = planRecordField(row, context.target.bytes);
-      return record.reason ? listed(record.reason) : { key, row, state: 'WRITE', reason: null, operationId: null, record };
-    }
+    if (record) return { key, row, state: 'WRITE', reason: null, operationId: null, record };
     const delta = deltaById.get(baseDeltaId(row));
     if (!delta) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
     return { key, row, state: 'CANDIDATE', reason: null, operationId: null, delta };
@@ -218,8 +222,18 @@ async function sha256Hex(bytes) {
   return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 // The intake's own summary: the version line and every record count (elements, nodes, bends, rigids, restraints, ...).
-const intakeCounts = (document) => JSON.stringify(Object.entries(document?.summary || {})
-  .filter(([k, v]) => k === 'version' || (/Count$/.test(k) && typeof v === 'number')).sort(([a], [b]) => a.localeCompare(b)));
+const intakeEntries = (document) => Object.entries(document?.summary || {})
+  .filter(([k, v]) => k === 'version' || (/Count$/.test(k) && typeof v === 'number')).sort(([a], [b]) => a.localeCompare(b));
+const intakeCounts = (document) => JSON.stringify(intakeEntries(document));
+// The counts that differ, in words ("bendCount 28 -> 29"), for a failed re-read (review round 1, S4 and N3).
+const countChanges = (d0, d1) => {
+  const after = new Map(intakeEntries(d1));
+  const keys = new Set([...intakeEntries(d0).map(([k]) => k), ...after.keys()]);
+  const before = new Map(intakeEntries(d0));
+  return [...keys].filter((k) => JSON.stringify(before.get(k)) !== JSON.stringify(after.get(k)))
+    .map((k) => k + ' ' + (before.get(k) ?? 'none') + ' -> ' + (after.get(k) ?? 'none'));
+};
+const bytesText = (bytes, a, b) => { let s = ''; for (let i = a; i < b && i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]); return s; };
 
 /**
  * The automatic proof (§7.4). input: { context, report, planned, written, sourceBytes, targetBytes }.
@@ -248,8 +262,11 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     const newContext = await buildCompareContext({ map: after.map, source: { bytes: context.source.bytes, name: context.source.name,
       doc: context.sourceDoc, document: context.sourceDocument, graph: context.sourceGraph }, target: { bytes: newBytes, name: written.fileName, doc: T2 } });
     const d0 = context.targetDocument, d1 = newContext.targetDocument;
+    const countsChanged = countChanges(d0, d1);
     check('reread', T2.version === context.targetDoc.version && intakeCounts(d0) === intakeCounts(d1),
-      'Re-read: v' + T2.version + ' · ' + d1.summary.elementCount + ' elements · record counts as before');
+      'Re-read: v' + T2.version + (T2.version === context.targetDoc.version ? '' : ' (TARGET was v' + context.targetDoc.version + ')')
+      + ' · ' + d1.summary.elementCount + ' elements · '
+      + (countsChanged.length ? 'record counts CHANGED: ' + countsChanged.join(', ') : 'record counts as before'));
     // (2) the same node pairs, then the re-compare: every written row "same", nothing newly different.
     const pairsBefore = JSON.stringify([...nodeCorrespondence(context.map)]), pairsAfter = JSON.stringify([...nodeCorrespondence(after.map)]);
     check('pairs', pairsBefore === pairsAfter && reloaded.changed.length === 0, 'The map gives the same node pairs on the new TARGET');
@@ -285,16 +302,28 @@ export async function proveTransfer({ context, report, planned, written, sourceB
   // (4) the writer's round-trip validators.
   // (3b) every audited change belongs to a ticked row and to an operation the plan applied (review round 1, N2).
   const applied = new Set(planned.operations), writeKeys = new Set(written_.map((r) => r.key));
-  // M3b: a record change has no engine operation; it must be the planned change of its one ticked row, at the same bytes.
+  // M3b: a record change has no engine operation; it must be the planned change of its one ticked row, at the same bytes,
+  // with the planned text: TARGET held `before` there and the new file holds `after` (review round 1, N1).
   const recordOf = new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.record).map((r) => [r.key, r.record]));
-  const orphans = written.audit.changes.filter((c) => (c.rule === RECORD_RULE
-    ? c.rows?.length !== 1 || !writeKeys.has(c.rows[0]) || c.operations?.length
-      || recordOf.get(c.rows[0])?.byteStart !== c.byteStart || recordOf.get(c.rows[0])?.byteEnd !== c.byteEnd
-    : !c.rows?.length || !c.rows.every((k) => writeKeys.has(k)) || !c.operations?.length || !c.operations.every((id) => applied.has(id))));
-  check('owners', orphans.length === 0, 'Every changed field belongs to a ticked row' + (orphans.length ? ': ' + orphans.length + ' change(s) do not' : ''));
+  const recordChangesOf = new Map();
+  for (const c of written.audit.changes) if (c.rule === RECORD_RULE) recordChangesOf.set(c.rows?.[0], (recordChangesOf.get(c.rows?.[0]) || 0) + 1);
+  const orphans = written.audit.changes.filter((c) => {
+    if (c.rule !== RECORD_RULE) return !c.rows?.length || !c.rows.every((k) => writeKeys.has(k)) || !c.operations?.length || !c.operations.every((id) => applied.has(id));
+    const plan = recordOf.get(c.rows?.[0]);
+    return c.rows?.length !== 1 || !writeKeys.has(c.rows[0]) || c.operations?.length || !plan
+      || plan.byteStart !== c.byteStart || plan.byteEnd !== c.byteEnd || plan.before !== c.before || plan.after !== c.after
+      || bytesText(targetBytes, c.byteStart, c.byteEnd) !== c.before || bytesText(newBytes, c.byteStart, c.byteEnd) !== c.after;
+  });
+  // Each planned record row has exactly one change in the audit (none missing, none listed twice).
+  const recordCountWrong = [...recordOf.keys()].filter((k) => recordChangesOf.get(k) !== 1).length;
+  check('owners', orphans.length === 0 && recordCountWrong === 0, 'Every changed field belongs to a ticked row'
+    + (orphans.length ? ': ' + orphans.length + ' change(s) do not' : '')
+    + (recordCountWrong ? '; ' + recordCountWrong + ' record row(s) without exactly one audited change' : ''));
   // The engine's round-trip validators cover the engine's fields; with record fields only, the engine wrote nothing (M3b).
   if (planned.operations.length) check('validators', written.applied?.validation?.status === 'PASS', 'Round-trip validators: ' + (written.applied?.validation?.status || 'not run'));
-  else check('validators', !written.applied, 'Round-trip validators: not used (no engine field written; record fields are proved by the re-read and re-compare)');
+  else check('validators', !written.applied, written.applied
+    ? 'Round-trip validators: the engine wrote although no engine field was planned'
+    : 'Round-trip validators: not used (no engine field written; record fields are proved by the re-read and re-compare)');
   return { ok: checks.every((c) => c.ok) && checks.some((c) => c.id === 'recompare'), checks, after: after.report, afterMap: after.map,
     notSame: notSame.map((r) => r.key), newlyDifferent };
 }

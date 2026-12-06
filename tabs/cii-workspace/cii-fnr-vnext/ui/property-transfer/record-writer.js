@@ -1,18 +1,22 @@
 /* CIIFR Compare & Transfer, step M3b (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.9, §7.2): writes SOURCE values into the
  * EXISTING number fields of the records TARGET already has (bends, reducers, flanges, allowables, displacements, forces,
- * hangers, nozzles, equipment). Pure; the engine has no writer for these records, so this module patches the fields itself,
+ * hangers; nozzles and equipment are compared, not written: their fields are not named yet, review round 1 S1). Pure; the engine has no writer for these records, so this module patches the fields itself,
  * one fixed-width field at a time, and the engine stays unchanged (survey D:/t/m3b-measure/SURVEY.md).
  *
  * Rules (survey §4-§5):
- * - only a number field the report row names by its TARGET byte span (record-spans.js) is written; node fields, text fields
- *   (flange name, hanger TAG and GUID), pointers and CONTROL counts never are; no record is created or deleted (M4);
+ * - only a number field the report row names by its TARGET byte span (record-spans.js) is written; node fields (bend nodes,
+ *   hanger free anchors and connecting node), text fields (flange name, hanger TAG and GUID), pointers and CONTROL counts
+ *   never are; no record is created or deleted (M4);
  * - the value is printed in the style of the field it replaces: E-format with the same number of digits (every v14 record:
- *   CAESAR's own text in 100 % of the measured fields), or the engine's 6-significant print (formatCiiWriterSig6) for a fixed
- *   field; a value that style cannot hold exactly, or that does not fit the field, is not written (listed with a reason);
+ *   CAESAR's own text in 100 % of the measured fields), a whole number in an integer field (the hanger I13 fields; a value
+ *   that is not whole is not written), or the engine's 6-significant print (formatCiiWriterSig6) for a fixed decimal field;
+ *   a value that style cannot hold exactly, or that does not fit the field, is not written (listed with a reason);
  * - a value of the same length goes where the old one sat (some files pad both sides); otherwise it is right-aligned;
  * - a value never touches the number before it when the TARGET field had a space: a full-width negative E-format value
  *   ("-2.020200E+00") would, and the engine's reader then loses the record (measured: S1 reads 28 bends, its copy with a
  *   space 29). Such a value is printed with one digit fewer when that is still exact, otherwise it is not written;
+ * - the other way round, a TARGET field CAESAR wrote touching the number before it is not given a space: the engine's reader
+ *   would then read a record it skipped before, and the proof's re-read would fail (note §13.8; review round 1, S4);
  * - after the write, the row must still decode, by the reader's own decoder, to the fixed columns (no touching numbers that
  *   the reader would split another way); otherwise the write is refused. */
 import { formatCiiWriterSig6 } from '../../../cii-workspace-target-writer.js';
@@ -29,7 +33,9 @@ export const RECORD_NOT_WRITTEN = Object.freeze({
   NODE_FIELD: 'RECORD_NODE_FIELD_NEVER_WRITTEN',       // bend node 1-3: a node number, not a value
   TEXT_FIELD: 'RECORD_TEXT_FIELD_NOT_WRITTEN',         // flange name, hanger TAG and GUID
   NO_FIELD_SPAN: 'RECORD_FIELD_NOT_FIXED_WIDTH',       // the TARGET row's fixed columns do not give the values read
-  NOT_EXACT: 'RECORD_VALUE_NOT_EXACT_IN_FIELD',        // the field's style cannot print the SOURCE value exactly
+  NOT_EXACT: 'RECORD_VALUE_NOT_EXACT_IN_FIELD',        // the field's style cannot print the SOURCE value exactly (or would touch)
+  TARGET_TOUCHING: 'RECORD_TARGET_NUMBERS_TOUCH',      // TARGET's field touches the number before it (§13.8); a space would change the read
+  NOT_A_FIELD: 'STRUCTURAL_M4',                        // a record-family row that is no field (e.g. the hanger record count at a node)
 });
 
 const latin1 = (bytes, a, b) => { let s = ''; for (let i = a; i < b; i += 1) s += String.fromCharCode(bytes[i]); return s; };
@@ -51,7 +57,12 @@ export function formatLike(before, value) {
   const e = /^[+-]?\d\.(\d+)E[+-]\d+$/i.exec(old);
   const gap = before[0] === ' ';            // the field did not touch the number before it: keep it so
   let token = null;
-  if (e) {
+  if (/^[+-]?\d+$/.test(old)) {
+    // An integer field (Fortran I13, the hanger fields): a whole number only, printed as one (review round 1, S2).
+    if (!Number.isSafeInteger(value)) return null;
+    token = String(value);
+    if (token.length > width || (token.length === width && gap)) return null;
+  } else if (e) {
     // Fewer digits than the field's own are tried only to keep the gap; fewer digits than exact are never used.
     for (let d = e[1].length; d >= 1 && token === null; d -= 1) {
       const t = exponential(value, d);
@@ -74,9 +85,9 @@ export function formatLike(before, value) {
  */
 export function planRecordField(row, targetBytes) {
   if (row.fieldKind === 'node' || / \(offset from TO\)$/.test(row.property || '')) return { reason: RECORD_NOT_WRITTEN.NODE_FIELD };
-  if (row.fieldKind === 'text' || (row.sourceNumber === undefined && typeof row.sourceValue === 'string' && !row.targetSpan)) {
-    return { reason: RECORD_NOT_WRITTEN.TEXT_FIELD };
-  }
+  if (row.fieldKind === 'text') return { reason: RECORD_NOT_WRITTEN.TEXT_FIELD };
+  // A row with no SOURCE number is no record field (the engine's "Hanger record count at node"): records added or removed are M4.
+  if (row.sourceNumber === undefined) return { reason: RECORD_NOT_WRITTEN.NOT_A_FIELD };
   const span = row.targetSpan;
   if (!Array.isArray(span) || !Number.isSafeInteger(span[0]) || !(span[1] > span[0]) || span[1] > targetBytes.length) {
     return { reason: RECORD_NOT_WRITTEN.NO_FIELD_SPAN };
@@ -85,6 +96,10 @@ export function planRecordField(row, targetBytes) {
   const before = latin1(targetBytes, span[0], span[1]);
   const after = formatLike(before, value);
   if (after === null) return { reason: RECORD_NOT_WRITTEN.NOT_EXACT };
+  // TARGET's field touches the number before it (CAESAR's v14 rows, §13.8): the engine's reader skips that record. A new
+  // leading space would make it read the record, so the re-read would differ; the row is listed, not offered (review S4).
+  const prev = span[0] > 0 ? targetBytes[span[0] - 1] : 0x0a;
+  if (before[0] !== ' ' && ![0x20, 0x0a, 0x0d].includes(prev) && after[0] === ' ') return { reason: RECORD_NOT_WRITTEN.TARGET_TOUCHING };
   return { byteStart: span[0], byteEnd: span[1], before, after, value };
 }
 

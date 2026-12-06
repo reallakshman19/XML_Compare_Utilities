@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.9** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.9** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -428,7 +428,11 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
 - **Hangers (no engine change needed):** presence and record count at a node stay the engine's rows
   (`cii-workspace-hanger.js`, IHGRNODE custody), now shown as the Hangers family; the engine's hanger BLOCKED state is
   named. The 21 fields of each hanger (HGRDAT 11, TAG, GUID, IHGRFREE 1-4, IHGRNUM, IHGRTABLE, IHGRSHORT, IHGRCN) are
-  compared per mapped node, TAG and GUID as text, without a presence row of their own. They are compared only when the
+  compared per mapped node, TAG and GUID as text, without a presence row of their own. (Revision 2.9, M3b review round 1)
+  The node numbers inside a record are compared through the node map, as CNode is (0 = no node; a number the map does not
+  pair is compared as stored): hanger IHGRFREE 1-2 (free anchor nodes) and IHGRCN (connecting node), as the 3DC writer
+  stores them (`cii2019_hanger_miscel_control.py`: FREEANCHOR1/2, CNODE), and nozzle value 2 (the vessel node). A renumbered
+  TARGET then shows no false difference there. They are compared only when the
   engine read the hangers in the CAESAR layout (`CAESAR_SYNCHRONIZER_IHGRNODE_FIRST`, or `MULTIPLE_LAYOUTS_SAME_IHGRNODE`)
   with the same nodes as the reader; otherwise the fields are BLOCKED and named (`HANGER_FIELDS_ENGINE_NOT_QUALIFIED`,
   `HANGER_FIELDS_ENGINE_LAYOUT_DIFFERS`, `HANGER_FIELDS_ENGINE_NODES_DIFFER`). The layout check matters on CAESAR-accepted
@@ -564,15 +568,26 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
 - (Revision 2.9) **M3b, existing record fields** (`property-transfer/record-writer.js`, `record-spans.js`; the engine has no
   writer for these records and stays unchanged; survey `D:/t/m3b-measure/SURVEY.md`):
   - the number fields of the records TARGET already has: Bends, Reducers, Flanges, Allowables, Displacements, Forces,
-    Hangers, Nozzles, Equipment. The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
+    Hangers. (Review round 1) Nozzles and Equipment are compared, not written: no CAESAR record in XCU names their fields,
+    so which of them are node numbers or codes is not known (the nozzle record holds the vessel node and a type code; the
+    3DC writer's nozzle layout differs by kind). They are written once a CAESAR record names their fields. The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
     fixed columns do not give the values read has no spans, and nothing in it is written); each report row carries its
     TARGET span and the SOURCE number, so no label is parsed;
-  - never written: bend nodes 1-3 (node numbers), the node of a vector, nozzle or equipment slot, text fields (flange name,
-    hanger TAG and GUID), pointers and CONTROL counts; no record is added or removed (M4);
+  - never written: bend nodes 1-3 (node numbers), the node of a vector, nozzle or equipment slot, the node numbers inside a
+    hanger (IHGRFREE 1-2, IHGRCN; review round 1), text fields (flange name, hanger TAG and GUID), pointers and CONTROL
+    counts; no record is added or removed (M4: the engine's "Hanger record count at node" row is listed `STRUCTURAL_M4`);
   - the value is printed in the style of the field it replaces: E-format with the field's digits (CAESAR's own text in 100 %
-    of the measured v14 fields), or the engine's 6-significant print (`formatCiiWriterSig6`) in a fixed field; a value of the
-    same length goes where the old one sat, otherwise it is right-aligned; a value never touches the number before it when
-    the field had a space (one digit fewer when still exact); a value the field cannot hold exactly is not written;
+    of the measured v14 fields), a whole number in an integer field (the hanger I13 fields IHGRFREE 3-4, IHGRNUM, IHGRTABLE,
+    IHGRSHORT; a value that is not whole is not written; review round 1), or the engine's 6-significant print
+    (`formatCiiWriterSig6`) in a fixed decimal field; a value of the same length goes where the old one sat, otherwise it is
+    right-aligned; a value never touches the number before it when the field had a space (one digit fewer when still exact);
+    a value the field cannot hold exactly is not written;
+  - (review round 1) a TARGET field CAESAR wrote touching the number before it (§13.8) is not given a space: the engine's
+    reader skips that record, and a space would make it read it, so the re-read would differ. Such a row is listed
+    `RECORD_TARGET_NUMBERS_TOUCH`, not offered;
+  - (review round 1) the report marks every changed record row the writer would not write with its reason, so the screen
+    offers a tick only for rows that can be written, and a row it never offers is listed with its own reason, never
+    "unticked";
   - after writing, every changed row must read back, by the reader's own decoder, with the written value in its field;
   - with engine fields in the same transfer, the engine writes first, then the record fields are patched into its new
     TARGET (other sections, same length); one audit (rule `CIIFR_M3B_EXISTING_RECORD_FIELD`) and one proof.
@@ -611,10 +626,12 @@ map or the report refuses is a failed proof, never a thrown error. SOURCE and TA
 before the run (custody). The checks are shown on the page with ✔ / ✘.
 
 (Revision 2.9, M3b) For a record field the `owners` check requires the change to be the planned change of its one ticked
-row, at the same bytes, with no engine operation. The validators line covers the engine's fields; when only record fields
+row, at the same bytes and with the planned text (TARGET held its `before` there, the new file holds its `after`), with no
+engine operation, and exactly one audited change per written record row (review round 1). The validators line covers the engine's fields; when only record fields
 are written it reads "not used", and it fails when the engine wrote anything the plan did not ask for. The re-read with the
 engine intake also guards the record sections (it caught a full-width negative value touching its neighbour, which the
-engine's reader then drops; see §13.8).
+engine's reader then drops; see §13.8). When the re-read fails it names the counts that changed ("bendCount 28 -> 29"),
+and each failing line says what failed (review round 1).
 
 (Revision 2.8, review round 1) Two more checks: every audited change must belong to a ticked row and to an operation the
 plan applied (`owners`), and every written family must be compared at least as much as before, with the same limits
@@ -627,7 +644,8 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   written in M3a), `GEOMETRY_NEVER_WRITTEN`, `ONLY_IN_TARGET_M4`, `STRUCTURAL_M4`, `HELD_PAIRING`, `NOT_MAPPED`,
   `OWNER_REVERSED_NOT_TICKED`, `NO_TRANSFER_OPERATION`, or the engine's own blocker codes. The screen shows them in words.
 - (Revision 2.9, M3b) Record fields: `RECORD_NODE_FIELD_NEVER_WRITTEN`, `RECORD_TEXT_FIELD_NOT_WRITTEN`,
-  `RECORD_FIELD_NOT_FIXED_WIDTH`, `RECORD_VALUE_NOT_EXACT_IN_FIELD`. A write that cannot be done safely is refused whole:
+  `RECORD_FIELD_NOT_FIXED_WIDTH`, `RECORD_VALUE_NOT_EXACT_IN_FIELD`, `RECORD_TARGET_NUMBERS_TOUCH` (review round 1);
+  nozzles and equipment `NO_WRITER_FAMILY`. A write that cannot be done safely is refused whole:
   `CIIFR_M3B_STALE_TARGET_HASH` (records only; the engine's own check otherwise), `CIIFR_M3B_TARGET_FIELD_CHANGED`,
   `CIIFR_M3B_FIELDS_OVERLAP`, `CIIFR_M3B_ROW_NOT_REREADABLE`.
 
@@ -835,7 +853,7 @@ Each step follows the usual cycle:
 | **M2b** | Report: remaining families (rows 7-11) | XCU parser sections + delta modules | G3 | per-family synthetic edits shown exactly |
 | **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks (Writer 1B, incl. rigid weight) | G4 | §7.4 proof passes on the test pair, BM2 and RMS-BLOW-1 (WSW once confirmed public); Owner opens the result in CAESAR II |
 | **M3a** | (Revision 2.8) M3 for the engine-written families (process, wall, restraint values, rigid weight, node names, SIF values) | XCU `property-transfer/transfer.js`, `transfer-worker.js`, `transfer-view.js` (new, served copy), `report-view.js` (`onReport`, N4), page section | G4 | **Built 6 Dec**: proof on the demo pair, BM2, RMS-BLOW-1, S1 (v14); CAESAR II check open (§12.6) |
-| **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers, nozzles, equipment) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers, nozzles and equipment |
+| **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written, until their fields are named) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers (review round 1: node fields, integer fields, touching rows) |
 | **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
 
 ---
@@ -943,14 +961,24 @@ Each step follows the usual cycle:
 8. (Revision 2.9) **Touching numbers in v14 records.** CAESAR writes v14 record rows in E-format and lets a negative number
    touch the one before it (`0.000000E+00-2.020200E+00`). The CII Workspace intake then misses such a record (S1: 28 bends
    read, 29 when a space is put back). The compare reads records by fixed columns and is not affected; M3b never makes a number
-   touch, but it leaves CAESAR's own rows as they are. Whether the intake should read fixed columns there is an engine
-   question for the Owner (engine files unchanged here).
-9. (Revision 2.9) **Nozzle and equipment records** are in no public XCU file; M3b is tested on synthetic v11 records until
-   the 3DC benchmarks with such records may be copied into XCU (Owner question).
+   touch, but it leaves CAESAR's own rows as they are, and (review round 1) it does not write a positive value into a field
+   CAESAR left touching: the space it needs would make the intake read the record, so the re-read would differ (listed
+   `RECORD_TARGET_NUMBERS_TOUCH`). Whether the intake should read fixed columns there is an engine question for the Owner
+   (engine files unchanged here).
+9. (Revision 2.9) **Nozzle and equipment records** are in no public XCU file, and no CAESAR record in XCU names their fields.
+   M3b compares them and does not write them (review round 1); they can be written once a CAESAR record names which fields
+   are node numbers or codes, for example the 3DC benchmarks with such records, if they may be copied into XCU (Owner
+   question).
 
 ---
 
 ## 14. Change log
+- **2.9 review round 1 (6 Dec 2026, PR 338):** node numbers inside hangers (IHGRFREE 1-2, IHGRCN) and the nozzle vessel
+  node compared through the map and never written (§6.2.4, §7.2); nozzles and equipment compared, not written, until their
+  fields are named (§7.2, §13.9); hanger integer fields written as whole numbers only; a TARGET field CAESAR left touching
+  is listed, not written (§7.2, §13.8); record reasons decided before the tick, and the screen offers only writable record
+  rows (§7.2, §7.5); the owners check compares the audit's text with the bytes, one change per row; failing proof lines say
+  what failed (§7.4).
 - **2.9 (6 Dec 2026, M3b):** transfer into the number fields of the records TARGET already has (§7.2 M3b, §7.4, §7.5):
   `record-spans.js` (each value's byte span), `record-writer.js` (style-matched print, exactness, no touching numbers,
   re-read of each row), spans in the record readers, field place and SOURCE number on the record rows, record families on

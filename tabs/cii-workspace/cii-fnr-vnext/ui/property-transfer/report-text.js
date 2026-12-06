@@ -13,17 +13,20 @@ export function latin1Text(bytes) {
 
 /** M3a (note 7.1, 7.2): the families the transfer can write, and the rows the screen offers a tick for. The engine still
  * decides each ticked row when writing; a row it refuses is listed with its code (transfer.js).
- * M3b (note 7.2, Rev 2.9): the record families, written field by field by record-writer.js (no engine writer). */
+ * M3b (note 7.2, Rev 2.9): the record families, written field by field by record-writer.js (no engine writer). Nozzles and
+ * equipment are compared, not written: no CAESAR record in XCU names their fields, so which of them are node numbers or codes
+ * is not known (review round 1, S1). */
 export const ENGINE_TRANSFER_FAMILIES = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'Node names', 'SIF & tees']);
 export const RECORD_TRANSFER_FAMILIES = Object.freeze(['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces',
-  'Hangers', 'Nozzles', 'Equipment']);
+  'Hangers']);
 export const TRANSFER_FAMILIES = Object.freeze([...ENGINE_TRANSFER_FAMILIES, ...RECORD_TRANSFER_FAMILIES]);
 export function transferTickable(row) {
   if (!TRANSFER_FAMILIES.includes(row.family) || /presence$/i.test(row.property)) return false;
-  // A record row is offered only when it names its TARGET number field (record-spans.js) and the SOURCE number; node and text
-  // fields never are (M3b).
+  // A record row is offered only when it names its TARGET number field (record-spans.js) and the SOURCE number, and the record
+  // writer would write it (no recordReason from the report, review round 1 N2); node and text fields never are (M3b).
   if (RECORD_TRANSFER_FAMILIES.includes(row.family)) {
-    return row.outcome === 'changed' && Array.isArray(row.targetSpan) && Number.isFinite(row.sourceNumber) && !row.fieldKind;
+    return row.outcome === 'changed' && Array.isArray(row.targetSpan) && Number.isFinite(row.sourceNumber) && !row.fieldKind
+      && !row.recordReason;
   }
   return row.outcome === 'changed' || row.outcome === 'only in SOURCE';
 }

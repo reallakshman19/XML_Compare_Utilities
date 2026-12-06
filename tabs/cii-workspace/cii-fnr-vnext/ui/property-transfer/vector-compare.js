@@ -37,6 +37,11 @@ export const LABEL = Object.freeze({
   NOZZLE: nozzleLabel,
   HANGER: (i) => HANGER_VALUE_NAMES[i] || 'Hanger value ' + (i + 1),
 });
+/** Values (0-based, after the record's own node) that are node numbers: compared through the node map, never written
+ * (M3b review round 1, S1 and N5). Hanger IHGRFREE 1-2 (free anchor nodes) and IHGRCN (connecting node), as the 3DC writer
+ * stores them (cii2019_hanger_miscel_control.py: FREEANCHOR1/2, CNODE); nozzle value 2, the vessel node (3DC
+ * inputxml_to_cii2019.py: VESSEL_NODE / TANK_NODE). */
+export const NODE_VALUES = Object.freeze({ HANGER: Object.freeze([13, 14, 20]), NOZZLE: Object.freeze([0]) });
 
 export const valueText = (v) => (v === NOT_SET ? '9999.99 (not set)' : String(v));
 const witness = (section, e) => (!e ? '' : e.witness || section + ' record ' + e.pointer + ' slot ' + e.slot + ' (element ' + e.from + '->'
@@ -44,10 +49,16 @@ const witness = (section, e) => (!e ? '' : e.witness || section + ' record ' + e
 const sameShape = (a, b) => a.length === b.length && a.every((n, i) => n === b[i]);
 
 /** One item per value of a record present on both sides (unchanged ones included, for the counts). Text values (hanger
- * TAG and GUID) compare as trimmed text; numbers with the engine's tolerance. */
-function valueItems(label, s, t, base) {
+ * TAG and GUID) compare as trimmed text; node values through the node map (0 = no node; a node the map does not pair is
+ * compared as stored); numbers with the engine's tolerance. */
+function valueItems(label, s, t, base, nodeValues = [], pairs = new Map()) {
   return s.values.map((a, i) => {
     const b = t.values[i];
+    if (nodeValues.includes(i) && typeof a === 'number' && typeof b === 'number') {
+      const mapped = a !== 0 && pairs.has(String(a));
+      const same = a === 0 ? b === 0 : mapped ? pairs.get(String(a)) === String(b) : a === b;
+      return { ...base, property: label(i), outcome: same ? SAME : CHANGED, sourceValue: String(a), targetValue: String(b), delta: '', fieldKind: 'node' };
+    }
     const text = typeof a === 'string' || typeof b === 'string';
     const changed = text ? a !== b : Math.abs(a - b) > VALUE_TOLERANCE;
     if (text) return { ...base, property: label(i), outcome: changed ? CHANGED : SAME, sourceValue: String(a), targetValue: String(b), delta: '', fieldKind: 'text' };
@@ -83,12 +94,12 @@ export function compareNodeVectors(kind, family, pairs, sourceRead, targetRead, 
 /**
  * The node-owned compare itself, for records already read on both sides.
  * input: spec { family, noun, section, label(i), presence (default true: one presence row per node pair; false where the
- *        engine already gives presence, as for hangers) }, pairs (SOURCE node -> TARGET node), S / T (Map node text ->
+ *        engine already gives presence, as for hangers), nodeValues (value indexes that are node numbers) }, pairs (SOURCE node -> TARGET node), S / T (Map node text ->
  *        [{ values, witness? , ... }]), statusOf(sourceNode).
  * output: { items, blocked: null }.
  */
 export function compareNodeRecords(spec, pairs, S, T, statusOf) {
-  const { family, noun, section, label, presence: withPresence = true } = spec;
+  const { family, noun, section, label, presence: withPresence = true, nodeValues = [] } = spec;
   const items = [];
   const layout = { noun, section };
   const word = noun.toLowerCase();
@@ -117,7 +128,7 @@ export function compareNodeRecords(spec, pairs, S, T, statusOf) {
     if (s && !t) { if (withPresence) items.push(presence(ONLY_SOURCE)); return; }
     if (!s && t) { if (withPresence) items.push(presence(ONLY_TARGET)); return; }
     if (!s && !t) return;
-    items.push(...(withPresence ? [presence(SAME)] : []), ...valueItems(label, s, t, base));
+    items.push(...(withPresence ? [presence(SAME)] : []), ...valueItems(label, s, t, base, nodeValues, pairs));
   };
 
   for (const [sNode, sList] of S) {
