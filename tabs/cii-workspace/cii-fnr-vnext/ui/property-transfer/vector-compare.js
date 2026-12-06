@@ -50,9 +50,10 @@ function valueItems(label, s, t, base) {
     const b = t.values[i];
     const text = typeof a === 'string' || typeof b === 'string';
     const changed = text ? a !== b : Math.abs(a - b) > VALUE_TOLERANCE;
-    if (text) return { ...base, property: label(i), outcome: changed ? CHANGED : SAME, sourceValue: String(a), targetValue: String(b), delta: '' };
+    if (text) return { ...base, property: label(i), outcome: changed ? CHANGED : SAME, sourceValue: String(a), targetValue: String(b), delta: '', fieldKind: 'text' };
     return { ...base, property: label(i),
       outcome: changed ? CHANGED : SAME, sourceValue: valueText(a), targetValue: valueText(b),
+      sourceNumber: a, targetSpan: t.valueSpans?.[i] ?? null,   // M3b: the TARGET field and the SOURCE number
       // No numeric difference against "not set" (review N3): 9999.99 is a flag, not a displacement.
       delta: changed && a !== NOT_SET && b !== NOT_SET ? String(Number((b - a).toPrecision(12))) : '' };
   });

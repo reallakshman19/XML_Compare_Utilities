@@ -293,7 +293,8 @@ test('proof: a change no ticked row or applied operation owns fails "owners"; a 
   const run = await writtenPair();
   assert.deepEqual(failed(await proveTransfer(run)), []);
   // review round 1, N2: the plan applied none of the audited operations
-  assert.deepEqual(failed(await proveTransfer({ ...run, planned: { ...run.planned, operations: [] } })), ['owners']);
+  // (M3b: an engine write with no planned engine operation also fails the validators line.)
+  assert.deepEqual(failed(await proveTransfer({ ...run, planned: { ...run.planned, operations: [] } })), ['owners', 'validators']);
   const audit = { ...run.written.audit, changes: run.written.audit.changes.map((c) => ({ ...c, rows: [] })) };
   assert.ok(failed(await proveTransfer({ ...run, written: { ...run.written, audit } })).includes('owners'));
   // review round 1, N3: the report before had compared more of a written family than the re-compare does

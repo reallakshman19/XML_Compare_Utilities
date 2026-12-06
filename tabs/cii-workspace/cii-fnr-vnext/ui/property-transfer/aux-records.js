@@ -16,6 +16,7 @@
  * Input: CII text (one char per byte, latin1). Output: { kind, state: 'READ' | 'BLOCKED', code, conflicts, version,
  * elements: [{ number, from, to, pointer }], recordCount, byElement: Map(element number -> record) }. */
 import { decodeCiiNumericRow } from '../../../../../parser/fixed-field.js';
+import { rowValueSpans } from './record-spans.js';
 
 const ELEMENT_BLOCK_ROWS = 15;
 const POINTER_ROW_LENGTH = Object.freeze({ 12: 6, 13: 6, 14: 3 }); // measured in all 9 public files
@@ -150,6 +151,17 @@ function elementBlocks(lines, layout, prefix, conflicts) {
   return out;
 }
 
+/** The byte span of each value of a record (M3b): a number's fixed-width field, null for a text row or a row whose fixed
+ * columns do not give the values read (record-spans.js). */
+function recordValueSpans(rows, shape) {
+  const spans = [];
+  for (let r = 0; r < shape.length; r += 1) {
+    if (shape[r] === TEXT) { spans.push(null); continue; }
+    spans.push(...rowValueSpans(rows[r], decodeCiiNumericRow(rows[r].text)));
+  }
+  return spans;
+}
+
 /** The values of one record (numbers, and the trimmed text of a text row), or null when a row is not the measured shape. */
 function decodeRecord(rows, shape) {
   const values = [];
@@ -196,7 +208,8 @@ function bindRecords(blocks, rows, layout, shape, prefix, conflicts, controlCoun
       && values.slice(k * sv + 1, (k + 1) * sv).some((v) => v !== layout.emptyValue));
     if (hidden.length) { conflict(conflicts, prefix + '_UNUSED_SLOT_HAS_VALUES', { element: block.number, pointer: p, slots: hidden.map((k) => k + 1) }); continue; }
     byElement.set(block.number, Object.freeze({ element: block.number, from: block.from, to: block.to, pointer: p,
-      values: Object.freeze(values), rows: Object.freeze(span.map((r) => r.text)), rowLines: Object.freeze(span.map((r) => r.line)),
+      values: Object.freeze(values), valueSpans: Object.freeze(recordValueSpans(span, shape)),
+      rows: Object.freeze(span.map((r) => r.text)), rowLines: Object.freeze(span.map((r) => r.line)),
       lines: Object.freeze([span[0].line, span[size - 1].line]), byteRange: Object.freeze([span[0].start, span[size - 1].end]) }));
   }
   const unreferenced = [];
@@ -260,7 +273,8 @@ export function nodeVectorRecords(read) {
       if (!node) continue;
       const first = record.rowLines[k * sr], last = record.rowLines[k * sr + sr - 1];
       const entry = Object.freeze({ node: String(node), element: record.element, from: record.from, to: record.to, pointer: record.pointer,
-        slot: k + 1, values: Object.freeze(record.values.slice(k * sv + 1, (k + 1) * sv)), lines: Object.freeze([first, last]) });
+        slot: k + 1, values: Object.freeze(record.values.slice(k * sv + 1, (k + 1) * sv)),
+        valueSpans: Object.freeze(record.valueSpans.slice(k * sv + 1, (k + 1) * sv)), lines: Object.freeze([first, last]) });
       out.set(entry.node, [...(out.get(entry.node) || []), entry]);
     }
   }

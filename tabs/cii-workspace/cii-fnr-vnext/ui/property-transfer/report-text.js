@@ -12,11 +12,20 @@ export function latin1Text(bytes) {
 }
 
 /** M3a (note 7.1, 7.2): the families the transfer can write, and the rows the screen offers a tick for. The engine still
- * decides each ticked row when writing; a row it refuses is listed with its code (transfer.js). */
-export const TRANSFER_FAMILIES = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'Node names', 'SIF & tees']);
+ * decides each ticked row when writing; a row it refuses is listed with its code (transfer.js).
+ * M3b (note 7.2, Rev 2.9): the record families, written field by field by record-writer.js (no engine writer). */
+export const ENGINE_TRANSFER_FAMILIES = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'Node names', 'SIF & tees']);
+export const RECORD_TRANSFER_FAMILIES = Object.freeze(['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces',
+  'Hangers', 'Nozzles', 'Equipment']);
+export const TRANSFER_FAMILIES = Object.freeze([...ENGINE_TRANSFER_FAMILIES, ...RECORD_TRANSFER_FAMILIES]);
 export function transferTickable(row) {
-  return TRANSFER_FAMILIES.includes(row.family) && (row.outcome === 'changed' || row.outcome === 'only in SOURCE')
-    && !/presence$/i.test(row.property);
+  if (!TRANSFER_FAMILIES.includes(row.family) || /presence$/i.test(row.property)) return false;
+  // A record row is offered only when it names its TARGET number field (record-spans.js) and the SOURCE number; node and text
+  // fields never are (M3b).
+  if (RECORD_TRANSFER_FAMILIES.includes(row.family)) {
+    return row.outcome === 'changed' && Array.isArray(row.targetSpan) && Number.isFinite(row.sourceNumber) && !row.fieldKind;
+  }
+  return row.outcome === 'changed' || row.outcome === 'only in SOURCE';
 }
 
 /** M3a: a stable key for every listed report row (family, property, both keys, delta id; a counter where two rows still
