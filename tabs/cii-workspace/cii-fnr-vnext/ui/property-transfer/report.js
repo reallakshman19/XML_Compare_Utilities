@@ -182,30 +182,49 @@ function nodeMapStatus(row) {
  * Build the compare report (note section 6).
  * input: { map (CIIFR.NodeMap.v1 object from mapCiiPair or loadNodeMap), source: { bytes, name, doc? },
  *          target: { bytes, name, doc? } }; doc is the readCiiForMap result of the same bytes (read again when absent).
- * options: { createdAt, tool, progress(stage) }
+ * options: { createdAt, tool, progress(stage), context (a buildCompareContext result of the same map and bytes) }
  */
 export async function buildCompareReport(input, options = {}) {
   const { map, source, target } = input || {};
+  const progress = typeof options.progress === 'function' ? options.progress : () => {};
+  // M3a: the transfer (transfer.js) reuses the same engine run; a given context must be of these bytes and this map.
+  const context = options.context || await buildCompareContext(input, progress);
+  if (context.map !== map || context.source.bytes !== source?.bytes || context.target.bytes !== target?.bytes) refuse('CIIFR_REPORT_CONTEXT_MISMATCH');
+  progress('writing the report');
+  return reportFromContext(context, options);
+}
+
+/**
+ * The engine run the report and the transfer share (M3a): both files read with the engine's intake (sha checked against
+ * the map), their graphs, the map as the engine correspondence, and the engineering deltas with the writer fields.
+ * input as buildCompareReport. Output: { map, source, target, sourceDoc, targetDoc, sourceText, targetText, sourceDocument,
+ * targetDocument, sourceGraph, targetGraph, correspondence, deltas }.
+ */
+export async function buildCompareContext(input, progress = () => {}) {
+  const { map, source, target } = input || {};
   if (map?.schema !== NODE_MAP_SCHEMA) refuse('CIIFR_REPORT_MAP_REQUIRED');
   if (!(source?.bytes instanceof Uint8Array) || !(target?.bytes instanceof Uint8Array)) refuse('CIIFR_REPORT_BYTES_REQUIRED');
-  const progress = typeof options.progress === 'function' ? options.progress : () => {};
   progress('reading the two files');
   // In the Worker only bytes travel; read them for the map frame again (the sha is checked against the engine's below).
   const docOf = (side, sideMap, given) => given?.doc || readCiiForMap({ text: latin1Text(given.bytes), name: given.name || side,
     sha256: sideMap.sha256, side: side.toUpperCase() });
   const sourceDoc = docOf('source', map.source, source), targetDoc = docOf('target', map.target, target);
-  const sourceDocument = await intakeCiiWorkspaceDocument(source.bytes, source.name || 'source.cii', { side: 'SOURCE' });
+  // The transfer proof re-reads only the new TARGET: it hands back the SOURCE intake of the same bytes (sha checked below).
+  const sourceDocument = source.document || await intakeCiiWorkspaceDocument(source.bytes, source.name || 'source.cii', { side: 'SOURCE' });
   const targetDocument = await intakeCiiWorkspaceDocument(target.bytes, target.name || 'target.cii', { side: 'TARGET' });
   // The report must describe the same two files the map was made from (note 5.1 custody).
   if (sourceDocument.contentSha256 !== map.source.sha256) refuse('CIIFR_REPORT_SHA_MISMATCH', 'SOURCE');
   if (targetDocument.contentSha256 !== map.target.sha256) refuse('CIIFR_REPORT_SHA_MISMATCH', 'TARGET');
-  const sourceGraph = adaptCiiDocumentToTopologyGraph(sourceDocument);
+  const sourceGraph = source.document && source.graph ? source.graph : adaptCiiDocumentToTopologyGraph(sourceDocument);
   const targetGraph = adaptCiiDocumentToTopologyGraph(targetDocument);
   progress('comparing mapped nodes and elements');
   const { correspondence, deltas } = engineDeltas(sourceDocument, targetDocument, sourceGraph, targetGraph,
     mapToCorrespondence(map, sourceGraph, targetGraph));
-  progress('writing the report');
+  return { map, source, target, sourceDoc, targetDoc, sourceDocument, targetDocument, sourceGraph, targetGraph, correspondence, deltas };
+}
 
+function reportFromContext(context, options) {
+  const { map, source, target, sourceDoc, targetDoc, sourceDocument, targetDocument, sourceGraph, targetGraph, correspondence, deltas } = context;
   const nodeRowBySource = new Map(map.nodes.filter((r) => r.source).map((r) => [String(r.source), r]));
   const elementRowByIds = new Map(correspondence.elementRows.map((r) => [r.correspondenceId, r]));
   const componentById = new Map((correspondence.componentRows || []).map((r) => [r.correspondenceId, r]));
@@ -470,7 +489,11 @@ export async function buildCompareReport(input, options = {}) {
     familyLimits.push({ family, state: 'NOT MEASURED', reason: 'CIIFR_AUX_LAYOUT_NOT_MEASURED ' + found.join('; ') });
     counts[family] = { compared: 0, same: 0, changed: 0, onlyInSource: 0, onlyInTarget: 0, held: 0, notMapped: 0 };
   }
-  for (const l of familyLimits) counts[l.family].notCompared = l.state + (l.reason ? ': ' + l.reason : '');
+  // Every limit of a family is kept (M3a, review N4 of PR #336: a second limit no longer hides the first).
+  for (const l of familyLimits) {
+    const text = l.state + (l.reason ? ': ' + l.reason : '');
+    counts[l.family].notCompared = counts[l.family].notCompared ? counts[l.family].notCompared + '; ' + text : text;
+  }
   return {
     schema: COMPARE_REPORT_SCHEMA,
     createdAt: options.createdAt || new Date().toISOString(),

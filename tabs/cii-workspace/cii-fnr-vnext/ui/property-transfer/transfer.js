@@ -1,0 +1,272 @@
+/* CIIFR Compare & Transfer, step M3a (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.8, §7): writes the picked SOURCE values
+ * into the EXISTING fields of a new TARGET copy through the CII Workspace's own writer chain, then proves the result (§7.4).
+ * SOURCE and TARGET bytes are never modified. Pure (no DOM): runs in transfer-worker.js or on the page.
+ *
+ * Chain (survey D:/t/m3a-measure/SURVEY.md §1-2; engine unchanged):
+ *   picks -> review ledger (G4: the correspondence rows that own the picked engine deltas; the map's node rows are LOCKED)
+ *   -> createCiiTransferPreview (writer 1C = composite of 1A, 1B, 1C) -> transfer scope (APPLY the picked operations,
+ *   EXCLUDE every other) -> applyCiiWorkspaceTargetWriter1C (stale-TARGET sha check, write, round-trip validators).
+ * M3a writes only COPY operations under an existing-field authority (an existing field gets a new value). Every structural operation the
+ * engine offers (restraint slot CREATE/CLEAR, Writer 2) is held for M4, and every row without a writer path is listed in
+ * "Not transferred" with its reason (§7.5).
+ *
+ * Proof (§7.4): (1) the new TARGET re-reads with the same intake (version, element count, CONTROL counts as before);
+ * (2) the saved map re-loads on the new TARGET with the same node pairs, and the compare report shows every written row
+ * "same" and no row that was "same" before is now different; (3) every changed byte lies inside a span the writer reported
+ * (the audit); (4) the writer's round-trip validation passed. */
+import { createCiiWorkspaceReviewLedger } from '../../../cii-workspace-review.js';
+import { createCiiTransferPreview } from '../../../cii-workspace-transfer-plan.js';
+import { applyCiiTransferScope, createCiiTransferScopeSelection } from '../../../cii-workspace-transfer-scope.js';
+import { applyCiiWorkspaceTargetWriter1C } from '../../../cii-workspace-core.js';
+import { readCiiForMap, loadNodeMap, nodeCorrespondence } from './map.js';
+import { buildCompareContext, buildCompareReport, OUTCOME } from './report.js';
+import { latin1Text, transferRowKeys, TRANSFER_FAMILIES } from './report-text.js';
+
+// The families M3a can write (note §7.2, existing fields) and the row keys live in report-text.js (loaded on the page too).
+export { transferRowKeys, TRANSFER_FAMILIES };
+
+export const TRANSFER_AUDIT_SCHEMA = 'CIIFR.TransferAudit.v1';
+export const TRANSFER_RESULT_SCHEMA = 'CIIFR.TransferResult.v1';
+/** Why a row is not written (§7.5). Engine refusals keep the engine's own code (operation blockers). */
+export const NOT_TRANSFERRED = Object.freeze({
+  UNTICKED: 'UNTICKED',
+  RESTRAINT_GROUP_UNTICKED: 'RESTRAINT_GROUP_UNTICKED',     // a restraint record pair is written whole or not at all
+  NO_WRITER_FAMILY: 'NO_WRITER_FAMILY',                     // bends .. equipment: report-only families in M3a
+  GEOMETRY_NEVER_WRITTEN: 'GEOMETRY_NEVER_WRITTEN',         // node numbers, coordinates and deltas are never written (§7.2)
+  ONLY_IN_TARGET_M4: 'ONLY_IN_TARGET_M4',                   // removing what is only in TARGET is M4 (§7.1)
+  STRUCTURAL_M4: 'STRUCTURAL_M4',                           // presence rows and structural operations (new/removed records)
+  HELD_PAIRING: 'HELD_PAIRING',                             // the report held the row (§6.1, §6.2.3)
+  NOT_MAPPED: 'NOT_MAPPED',
+  OWNER_REVERSED_NOT_TICKED: 'OWNER_REVERSED_NOT_TICKED',   // an element stored reversed needs its own tick (§7.2)
+  NO_TRANSFER_OPERATION: 'NO_TRANSFER_OPERATION',           // the engine offers no operation for this row
+});
+const WRITABLE_OUTCOMES = new Set([OUTCOME.CHANGED, OUTCOME.ONLY_SOURCE]);
+/** The engine authorities that write an EXISTING field (Writers 1A, 1B, 1C). Writer 2 (records added or removed) is M4. */
+export const EXISTING_FIELD_AUTHORITY = /^CII_WRITER_1[ABC]_(CARDINALITY_PRESERVING_[A-Z_]+|EXISTING_BLOCK_FIXED_SLOT|CONDITIONAL_OD_FIXED_FIELD|NODENAME_EXISTING_ROW_FIELD|SIF_(IN|OUT)_PLANE_EXISTING_BLOCK)$/;
+/** Why an engine operation is not applied, or null when M3a applies it: the engine's own refusal first (its codes say why);
+ * then M3a writes an existing field only, a COPY under an existing-field authority. Any other ready operation is M4. */
+export function operationVerdict(op) {
+  if (op.status !== 'PREVIEW_READY') return (op.blockers || []).join(', ') || String(op.status);
+  if (op.action !== 'COPY' || !EXISTING_FIELD_AUTHORITY.test(op.policyAuthority || '')) return NOT_TRANSFERRED.STRUCTURAL_M4;
+  return null;
+}
+const NO_WRITER_FAMILIES = new Set(['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Hangers', 'Nozzles', 'Equipment']);
+
+function refuse(code, detail) {
+  const error = new Error(detail === undefined ? code : code + ':' + detail);
+  error.code = code;
+  throw error;
+}
+const baseDeltaId = (row) => String(row.deltaId || '').replace(/:cnode:.*$/, '');
+
+
+/**
+ * Plan the transfer (no bytes written).
+ * input: context (buildCompareContext of the report's map and bytes), report (buildCompareReport of the same context),
+ *        picks { families: [family names] (default: none), untick: [row keys], tickReversed: [row keys],
+ *                allowNodeNameOverwrite: bool, sifEngineeringContext: object | null (the user's same-code attestation) }.
+ * output: { rows: [{ key, row, state: 'WRITE' | 'NOT_TRANSFERRED' | 'NOT_PICKED', reason, operationId }],
+ *           operations (APPLY ids), plan, scoped, writable: bool, blockers }.
+ */
+export function planTransfer(context, report, picks = {}) {
+  if (!context?.deltas || !report?.rows) refuse('CIIFR_TRANSFER_CONTEXT_REQUIRED');
+  if (report.map?.target?.sha256 !== context.map?.target?.sha256 || report.map?.source?.sha256 !== context.map?.source?.sha256) {
+    refuse('CIIFR_TRANSFER_REPORT_MISMATCH');
+  }
+  const families = new Set(picks.families || []);
+  const untick = new Set(picks.untick || []), tickReversed = new Set(picks.tickReversed || []);
+  const keys = transferRowKeys(report);
+  const deltaById = new Map(context.deltas.rows.map((d) => [d.deltaId, d]));
+
+  // First pass: the rows that may be written (the engine needs their owners as the review input, G4).
+  const rows = report.rows.map((row, i) => {
+    const key = keys[i];
+    const listed = (reason) => ({ key, row, state: 'NOT_TRANSFERRED', reason, operationId: null });
+    if (row.outcome === OUTCOME.SAME) return { key, row, state: 'SAME', reason: null, operationId: null };
+    if (row.family === 'Not compared') return listed(NOT_TRANSFERRED.NOT_MAPPED);
+    if (!families.has(row.family) && TRANSFER_FAMILIES.includes(row.family)) return { key, row, state: 'NOT_PICKED', reason: null, operationId: null };
+    if (row.family === 'Geometry') return listed(NOT_TRANSFERRED.GEOMETRY_NEVER_WRITTEN);
+    if (NO_WRITER_FAMILIES.has(row.family) || !TRANSFER_FAMILIES.includes(row.family)) return listed(NOT_TRANSFERRED.NO_WRITER_FAMILY);
+    if (row.outcome === OUTCOME.HELD) return listed(NOT_TRANSFERRED.HELD_PAIRING);
+    if (row.outcome === OUTCOME.NOT_MAPPED) return listed(NOT_TRANSFERRED.NOT_MAPPED);
+    if (row.outcome === OUTCOME.ONLY_TARGET) return listed(NOT_TRANSFERRED.ONLY_IN_TARGET_M4);
+    if (!WRITABLE_OUTCOMES.has(row.outcome)) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
+    if (/presence$/i.test(row.property)) return listed(NOT_TRANSFERRED.STRUCTURAL_M4);
+    if (/^reversed/.test(row.mapStatus || '') && !tickReversed.has(key)) return listed(NOT_TRANSFERRED.OWNER_REVERSED_NOT_TICKED);
+    if (untick.has(key)) return listed(NOT_TRANSFERRED.UNTICKED);
+    const delta = deltaById.get(baseDeltaId(row));
+    if (!delta) return listed(NOT_TRANSFERRED.NO_TRANSFER_OPERATION);
+    return { key, row, state: 'CANDIDATE', reason: null, operationId: null, delta };
+  });
+
+  // The restraint records of one node pair are one engine operation: one unticked row of a node unticks the whole group
+  // (the rows of a node share their keys, "node N").
+  const group = (r) => r.row.sourceKey + '|' + r.row.targetKey;
+  const untickedGroups = new Set(rows.filter((r) => r.row.family === 'Restraints' && r.reason === NOT_TRANSFERRED.UNTICKED).map(group));
+  for (const r of rows) {
+    if (r.state === 'CANDIDATE' && r.row.family === 'Restraints' && untickedGroups.has(group(r))) {
+      Object.assign(r, { state: 'NOT_TRANSFERRED', reason: NOT_TRANSFERRED.RESTRAINT_GROUP_UNTICKED, delta: undefined });
+    }
+  }
+
+  const candidates = rows.filter((r) => r.state === 'CANDIDATE');
+  const reviewed = [...new Set(candidates.map((r) => r.delta.correspondenceId))];
+  const { sourceDocument, targetDocument, sourceGraph, targetGraph, correspondence, deltas } = context;
+  const review = createCiiWorkspaceReviewLedger(sourceDocument, targetDocument, [], correspondence, { reviewedCorrespondenceIds: reviewed });
+  const options = { writerVersion: '1C' };
+  if (picks.allowNodeNameOverwrite) options.allowNodeNameOverwrite = true;
+  if (picks.sifEngineeringContext) options.sifEngineeringContext = picks.sifEngineeringContext;
+  const plan = createCiiTransferPreview(sourceDocument, targetDocument, sourceGraph, targetGraph, correspondence, review, deltas, options);
+
+  // Each candidate row -> its operation: the exact engineering delta, or (restraint rows) the record operation of its node.
+  const opFor = (r) => (r.row.family === 'Restraints'
+    ? plan.operations.find((op) => op.matchAuthority?.correspondenceId === r.delta.correspondenceId && op.family === 'RESTRAINT' && op.action !== 'KEEP')
+    : plan.operations.find((op) => op.engineeringDeltaId === r.delta.deltaId)) || null;
+  const apply = new Map();
+  for (const r of candidates) {
+    const op = opFor(r);
+    delete r.delta;
+    if (!op) { Object.assign(r, { state: 'NOT_TRANSFERRED', reason: NOT_TRANSFERRED.NO_TRANSFER_OPERATION }); continue; }
+    const refused = operationVerdict(op);
+    if (refused) { Object.assign(r, { state: 'NOT_TRANSFERRED', reason: refused, operationId: op.operationId }); continue; }
+    Object.assign(r, { state: 'WRITE', operationId: op.operationId });
+    apply.set(op.operationId, 'APPLY');
+  }
+  const scoped = applyCiiTransferScope(plan, createCiiTransferScopeSelection(plan, apply));
+  const blockers = [...(scoped.blockers || [])];
+  return { rows, operations: [...apply.keys()], plan, scoped, writable: apply.size > 0 && scoped.status !== 'BLOCKED', blockers };
+}
+
+/** The new file's name (§7.3): <TARGET name>_from_<SOURCE name>.cii */
+export function transferFileName(sourceName, targetName) {
+  const stem = (name) => String(name || 'file').replace(/\.[^.]*$/, '');
+  return stem(targetName) + '_from_' + stem(sourceName) + '.cii';
+}
+
+/**
+ * Write the planned operations into a new TARGET copy (§7.2, §7.3). The writer re-reads TARGET and refuses a TARGET whose
+ * sha is not the planned one (CII_WRITER_1C_STALE_TARGET_HASH).
+ * output: { bytes (Uint8Array), fileName, sha256, audit (CIIFR.TransferAudit.v1), applied (the writer's result) }.
+ */
+export async function writeTransfer(context, planned, targetBytes, names = {}) {
+  if (!planned?.writable) refuse('CIIFR_TRANSFER_NOTHING_TO_WRITE');
+  const preview = { writerVersion: '1C', targetDocument: context.targetDocument, transferPlan: planned.scoped, correspondence: context.correspondence };
+  const applied = await applyCiiWorkspaceTargetWriter1C(preview, targetBytes);
+  const text = applied.byteString;
+  const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xff);
+  const operationRows = new Map();
+  for (const r of planned.rows) if (r.state === 'WRITE') operationRows.set(r.operationId, [...(operationRows.get(r.operationId) || []), r.key]);
+  const audit = {
+    schema: TRANSFER_AUDIT_SCHEMA,
+    source: { name: names.source || context.map.source.name, sha256: context.map.source.sha256 },
+    target: { name: names.target || context.map.target.name, sha256: context.map.target.sha256 },
+    output: { name: transferFileName(names.source || context.map.source.name, names.target || context.map.target.name), sha256: applied.modifiedTargetSha256 },
+    map: { createdAt: context.map.createdAt, settings: context.map.settings },
+    writer: applied.writer, validation: applied.validation?.status ?? null,
+    changes: applied.mutations.map((m) => ({
+      byteStart: m.absoluteByteStart, byteEnd: m.absoluteByteEnd,
+      before: m.beforeField ?? m.claims?.[0]?.beforeField ?? null, after: m.afterField ?? null,
+      section: m.section ?? m.claims?.[0]?.section ?? null, field: m.field ?? m.fieldIdentity ?? m.claims?.[0]?.fieldIdentity ?? null,
+      operations: m.operationIds || [m.operationId].filter(Boolean),
+      rows: (m.operationIds || [m.operationId]).flatMap((id) => operationRows.get(id) || []),
+    })),
+  };
+  return { bytes, fileName: audit.output.name, sha256: applied.modifiedTargetSha256, audit, applied };
+}
+
+const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+// The proof hashes the new bytes itself (Web Crypto: the page, the Worker and node all have it); it never trusts the writer's.
+async function sha256Hex(bytes) {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// The intake's own summary: the version line and every record count (elements, nodes, bends, rigids, restraints, ...).
+const intakeCounts = (document) => JSON.stringify(Object.entries(document?.summary || {})
+  .filter(([k, v]) => k === 'version' || (/Count$/.test(k) && typeof v === 'number')).sort(([a], [b]) => a.localeCompare(b)));
+
+/**
+ * The automatic proof (§7.4). input: { context, report, planned, written, sourceBytes, targetBytes }.
+ * output: { ok, checks: [{ id, ok, text }], after (the re-compare report) }.
+ */
+export async function proveTransfer({ context, report, planned, written, sourceBytes, targetBytes }) {
+  const checks = [];
+  const check = (id, ok, text) => { checks.push({ id, ok: Boolean(ok), text }); return ok; };
+  const newBytes = written.bytes;
+  // (0) custody: SOURCE and TARGET are unchanged.
+  check('custody', sameBytes(sourceBytes, context.source.bytes) && sameBytes(targetBytes, context.target.bytes),
+    'SOURCE and TARGET unchanged');
+  // (1) re-read with the same intake: version, element count, CONTROL counts.
+  const newSha = await sha256Hex(newBytes);
+  check('sha', newSha === written.sha256 && newSha === written.audit.output.sha256, 'New file sha256 ' + newSha.slice(0, 12) + '… as the audit says');
+  const after = { map: null, report: null };
+  const written_ = planned.rows.filter((r) => r.state === 'WRITE');
+  let notSame = written_, newlyDifferent = [];
+  // A new file the map, the intake or the report refuses fails the proof (it never throws past it).
+  try {
+    const newText = latin1Text(newBytes);
+    const T2 = readCiiForMap({ text: newText, name: written.fileName, sha256: newSha, side: 'TARGET' });
+    const reloaded = loadNodeMap({ ...context.map, target: { ...context.map.target, sha256: newSha } }, context.sourceDoc, T2,
+      { createdAt: context.map.createdAt });
+    after.map = reloaded.map;
+    const newContext = await buildCompareContext({ map: after.map, source: { bytes: context.source.bytes, name: context.source.name,
+      doc: context.sourceDoc, document: context.sourceDocument, graph: context.sourceGraph }, target: { bytes: newBytes, name: written.fileName, doc: T2 } });
+    const d0 = context.targetDocument, d1 = newContext.targetDocument;
+    check('reread', T2.version === context.targetDoc.version && intakeCounts(d0) === intakeCounts(d1),
+      'Re-read: v' + T2.version + ' · ' + d1.summary.elementCount + ' elements · record counts as before');
+    // (2) the same node pairs, then the re-compare: every written row "same", nothing newly different.
+    const pairsBefore = JSON.stringify([...nodeCorrespondence(context.map)]), pairsAfter = JSON.stringify([...nodeCorrespondence(after.map)]);
+    check('pairs', pairsBefore === pairsAfter && reloaded.changed.length === 0, 'The map gives the same node pairs on the new TARGET');
+    after.report = await buildCompareReport({ map: after.map, source: newContext.source, target: newContext.target },
+      { context: newContext, createdAt: report.createdAt });
+    const keysAfter = transferRowKeys(after.report);
+    const stillDifferent = new Set(after.report.rows.map((r, i) => (r.outcome === OUTCOME.SAME ? null : keysAfter[i])).filter(Boolean));
+    notSame = written_.filter((r) => stillDifferent.has(r.key));
+    const differentBefore = new Set(planned.rows.filter((r) => r.state !== 'SAME').map((r) => r.key));
+    newlyDifferent = [...stillDifferent].filter((k) => !differentBefore.has(k));
+    const families = [...new Set(written_.map((r) => r.row.family))];
+    check('recompare', notSame.length === 0 && newlyDifferent.length === 0,
+      'Re-compare: ' + (families.map((f) => f + ' ' + written_.filter((r) => r.row.family === f && stillDifferent.has(r.key)).length).join(' · ') || 'nothing written')
+      + ' differences in the written rows' + (newlyDifferent.length ? '; ' + newlyDifferent.length + ' row(s) newly different' : ''));
+  } catch (error) {
+    check('reread', false, 'The new TARGET was refused when read again: ' + (error.code || error.message || String(error)));
+  }
+  // (3) bytes: every changed byte inside a span the writer reported.
+  const spans = written.audit.changes.filter((c) => Number.isFinite(c.byteStart) && Number.isFinite(c.byteEnd));
+  let changed = 0, outside = 0;
+  const lengthSame = newBytes.length === targetBytes.length;
+  for (let i = 0; i < Math.max(newBytes.length, targetBytes.length); i += 1) {
+    if (newBytes[i] === targetBytes[i]) continue;
+    changed += 1;
+    if (!spans.some((s) => i >= s.byteStart && i < s.byteEnd)) outside += 1;
+  }
+  check('bytes', lengthSame && outside === 0 && spans.length === written.audit.changes.length,
+    changed + ' byte(s) changed, ' + outside + ' outside the ' + spans.length + ' audited span(s)' + (lengthSame ? '' : '; length changed'));
+  // (4) the writer's round-trip validators.
+  check('validators', written.applied.validation?.status === 'PASS', 'Round-trip validators: ' + (written.applied.validation?.status || 'not run'));
+  return { ok: checks.every((c) => c.ok) && checks.some((c) => c.id === 'recompare'), checks, after: after.report,
+    notSame: notSame.map((r) => r.key), newlyDifferent };
+}
+
+/**
+ * The whole transfer in one call (the Worker's job): context, report, plan, write, proof.
+ * input: { map, source: { bytes, name }, target: { bytes, name } }, picks (as planTransfer), options { createdAt, progress }.
+ * output: { schema, rows (plan rows without engine objects), fileName, bytes, audit, proof }.
+ */
+export async function runTransfer(input, picks, options = {}) {
+  const progress = typeof options.progress === 'function' ? options.progress : () => {};
+  const sourceBytes = input.source.bytes.slice(), targetBytes = input.target.bytes.slice();
+  const context = await buildCompareContext(input, progress);
+  const report = await buildCompareReport(input, { context, createdAt: options.createdAt });
+  progress('planning the transfer');
+  const planned = planTransfer(context, report, picks);
+  const rows = planned.rows.filter((r) => r.state !== 'SAME').map(({ key, row, state, reason, operationId }) => ({ key, family: row.family,
+    property: row.property, sourceKey: row.sourceKey, targetKey: row.targetKey, sourceValue: row.sourceValue, targetValue: row.targetValue,
+    outcome: row.outcome, mapStatus: row.mapStatus, state, reason, operationId }));
+  if (!planned.writable) return { schema: TRANSFER_RESULT_SCHEMA, rows, written: false, blockers: planned.blockers };
+  progress('writing the new TARGET');
+  const written = await writeTransfer(context, planned, input.target.bytes, { source: input.source.name, target: input.target.name });
+  progress('proving the new TARGET');
+  const proof = await proveTransfer({ context, report, planned, written, sourceBytes, targetBytes });
+  return { schema: TRANSFER_RESULT_SCHEMA, rows, written: true, fileName: written.fileName, bytes: written.bytes, sha256: written.sha256,
+    audit: written.audit, proof: { ok: proof.ok, checks: proof.checks, notSame: proof.notSame, newlyDifferent: proof.newlyDifferent } };
+}

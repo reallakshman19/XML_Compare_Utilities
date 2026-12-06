@@ -11,6 +11,25 @@ export function latin1Text(bytes) {
   return text;
 }
 
+/** M3a (note 7.1, 7.2): the families the transfer can write, and the rows the screen offers a tick for. The engine still
+ * decides each ticked row when writing; a row it refuses is listed with its code (transfer.js). */
+export const TRANSFER_FAMILIES = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'Node names', 'SIF & tees']);
+export function transferTickable(row) {
+  return TRANSFER_FAMILIES.includes(row.family) && (row.outcome === 'changed' || row.outcome === 'only in SOURCE')
+    && !/presence$/i.test(row.property);
+}
+
+/** M3a: a stable key for every listed report row (family, property, both keys, delta id; a counter where two rows still
+ * agree). The transfer screen ticks and unticks rows by this key; transfer.js plans and proves by the same key. */
+export function transferRowKeys(report) {
+  const seen = new Map();
+  return report.rows.map((r) => {
+    const key = [r.family, r.property, r.sourceKey, r.targetKey, r.deltaId || ''].join('|');
+    const n = seen.get(key) || 0; seen.set(key, n + 1);
+    return n ? key + '#' + n : key;
+  });
+}
+
 /** The raw lines of element record `number` (1-based) in the ELEMENTS section: the details panel's witness. */
 export function elementRecordLines(text, number, rowsPerElement = 15) {
   const lines = String(text).split(/\r?\n/);

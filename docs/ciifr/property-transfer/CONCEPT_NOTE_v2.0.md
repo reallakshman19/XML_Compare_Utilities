@@ -1,8 +1,8 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.7** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.8** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is built with this revision.
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -524,17 +524,36 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
 ### 7.1 What the user picks
 - Families first (checkboxes: Process, Restraints, Rigids, SIF & tees, Node names, ...).
 - Every `changed` and `only in SOURCE` row in a picked family is ticked. Any row can be unticked.
+- (Revision 2.8, M3a) Process, Pipe size and wall, Restraints and Rigids start picked; Node names and SIF & tees start
+  unpicked, as they also need an opt-in (§7.2). A row of an element stored reversed starts unticked and is written only
+  with its own tick. The restraint records of one node pair are one engine operation, so unticking one restraint row of a
+  node holds the other rows of that node (`RESTRAINT_GROUP_UNTICKED`). Rows are ticked by a stable key (family, property,
+  both keys, the engine delta id), the same on the page, in the Worker and in the proof.
 - `only in TARGET` rows are never deleted unless the user ticks "remove from TARGET" for that family. That is M4.
 
 ### 7.2 What is written
 - **M3, existing fields:** the TARGET field already exists and only its value changes.
   - Process fixed fields (Writer 1B).
-  - Rigid weight (Writer 1B accepts `WEIGHT_RIGID | Rigid weight`; the transfer plan's `rigidWeightOperations` makes the
-    operation once the review input gives it authority, G4).
+  - Rigid weight (Writer 1A/1B, `CII_WRITER_1A_CARDINALITY_PRESERVING_RIGID_RECORD`). (Revision 2.8) The operation comes
+    from the engineering delta of the rigid row once the review input names that row's correspondence (G4);
+    `rigidWeightOperations` is an older path M3a does not use.
   - Restraint values of a paired record (§6.1) (Writer 1B / restraint slot writer).
   - SIF items allowed by Writer 1C. Writer 1C needs both files at v11; with a v14 SOURCE or TARGET, SIF rows are listed,
     not written.
-  - Node names (existing name slot).
+  - Node names (existing name slot). A TARGET name that is not blank is overwritten only when the user ticks "overwrite
+    TARGET node names" (the engine's `allowNodeNameOverwrite`; otherwise `TARGET_NODENAME_NONBLANK`).
+  - SIF values need the user's statement that both files use the same piping code, with the two codes (the engine's
+    `sifEngineeringContext`, authority `ENGINEER_ATTESTED_SAME_ACTIVE_PIPING_CODE`); the SIF raw payload row is never
+    written (`SIF_TEE_FIELD_SEMANTICS_UNQUALIFIED`) and stays listed.
+  - OD only where Writer 1B allows it (plain pipe, no reducer authority needed); elsewhere the engine's
+    `OD_WRITER_1B_PLAIN_PIPE_REQUIRED` is listed.
+  - (Revision 2.8) How M3a calls the engine (`property-transfer/transfer.js`, engine files unchanged): the ticked rows ->
+    the review input (the correspondence rows that own their engine deltas, G4) -> `createCiiTransferPreview` with writer
+    1C (the composite of 1A, 1B and 1C) -> transfer scope: APPLY the operations of the ticked rows, EXCLUDE every other ->
+    `applyCiiWorkspaceTargetWriter1C`. Only a `COPY` under an existing-field authority is applied
+    (`CII_WRITER_1A_/1B_CARDINALITY_PRESERVING_*`, `1B_EXISTING_BLOCK_FIXED_SLOT`, `1B_CONDITIONAL_OD_FIXED_FIELD`,
+    `1C_NODENAME_EXISTING_ROW_FIELD`, `1C_SIF_IN/OUT_PLANE_EXISTING_BLOCK`); any other ready operation is structure
+    (`STRUCTURAL_M4`), and an operation the engine blocks is listed with the engine's own codes.
 - **M4, structure:**
   - A restraint that exists only in SOURCE:
     - into a free slot of the TARGET node's existing block: existing slot writer, `CREATE`;
@@ -557,8 +576,19 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
 3. Byte check: every byte outside the audited ranges equals TARGET (M3); in M4, outside the audited blocks and counts.
 4. The existing round-trip validators pass (`validateCiiWriterRoundTrip`, `validateCiiWriter1CRoundTrip`).
 
+(Revision 2.8, M3a) As built: the proof hashes the new bytes itself and compares them with the audit's sha; it re-reads
+the new TARGET with the map reader and the engine intake (version and every record count of the intake summary as
+before); it loads the saved map on the new TARGET and requires the same node pairs; the re-compare must show every
+written row `same` and no row that was `same` before now different (rows the engine refused stay listed, not counted as
+a failure); every changed byte must lie in an audited span and the length must not change. A new file the reader, the
+map or the report refuses is a failed proof, never a thrown error. SOURCE and TARGET are compared with copies taken
+before the run (custody). The checks are shown on the page with ✔ / ✘.
+
 ### 7.5 Listed, not written
 - Rows held by §7.2, each with its reason code, appear in a "Not transferred" list (screen + CSV).
+- (Revision 2.8) Codes: `UNTICKED`, `RESTRAINT_GROUP_UNTICKED`, `NO_WRITER_FAMILY` (bends to equipment: compared, not
+  written in M3a), `GEOMETRY_NEVER_WRITTEN`, `ONLY_IN_TARGET_M4`, `STRUCTURAL_M4`, `HELD_PAIRING`, `NOT_MAPPED`,
+  `OWNER_REVERSED_NOT_TICKED`, `NO_TRANSFER_OPERATION`, or the engine's own blocker codes. The screen shows them in words.
 
 ---
 
@@ -763,6 +793,8 @@ Each step follows the usual cycle:
 | **M2** | Report: the CII Workspace fed with the map; G1 fixed; families of §6.2 rows 1-6 + 12; U1 | XCU `property-transfer/report.js` (new); the parser file where G1's cause is found (to be found first) with regression | G1, G7 (Worker) | test pair: exactly the expected rows of the edits manifest, nothing else. Each field edit gives 1 row in its family; a moved node gives GEOMETRY rows only (its position and the vectors of the elements touching it), all listed in the manifest |
 | **M2b** | Report: remaining families (rows 7-11) | XCU parser sections + delta modules | G3 | per-family synthetic edits shown exactly |
 | **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks (Writer 1B, incl. rigid weight) | G4 | §7.4 proof passes on the test pair, BM2 and RMS-BLOW-1 (WSW once confirmed public); Owner opens the result in CAESAR II |
+| **M3a** | (Revision 2.8) M3 for the engine-written families (process, wall, restraint values, rigid weight, node names, SIF values) | XCU `property-transfer/transfer.js`, `transfer-worker.js`, `transfer-view.js` (new, served copy), `report-view.js` (`onReport`, N4), page section | G4 | **Built 6 Dec**: proof on the demo pair, BM2, RMS-BLOW-1, S1 (v14); CAESAR II check open (§12.6) |
+| **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers, nozzles, equipment) | XCU, existing-field writes for those records | — | §7.4 proof per family |
 | **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
 
 ---
@@ -843,6 +875,9 @@ Each step follows the usual cycle:
 ### 12.5 Performance
 - EF-05 map + report under 5 s in the browser (Worker, progress shown).
 - BM2 and RMS-BLOW-1 (and WSW once confirmed public) are measured and recorded. Regressions over 20 % fail.
+- (Revision 2.8) Transfer, measured 6 Dec: EF-05 demo pair about 10 s in the browser (Worker, progress shown: compare
+  again about 4 s, write about 2 s, proof about 5 s); RMS-BLOW-1 about 1-2 s, S1 under 1 s in node. No target is set yet;
+  reusing the report's engine run in the same Worker would save about 4 s (open point §13).
 
 ### 12.6 Owner checks
 - The new TARGET opens in CAESAR II without errors.
@@ -856,10 +891,22 @@ Each step follows the usual cycle:
 3. **Process values are stored values**, not effective load-case meanings (rev 1.0). The report says "stored".
 4. **Speed on large models** (G7) may need the map pass split into pieces. To be measured in M1/M2.
 5. **Nodes 3 mm apart** (support/steel nodes next to pipe nodes): rule (b) handles EF-05. A model where the runner-up is closer than 1 mm will show "your pick"; that is intended.
+6. (Revision 2.8) **Transfer time.** The transfer runs the compare again in its own Worker before writing (about 10 s on
+   EF-05). Sharing the report Worker's engine run would save about 4 s; left until the Owner asks for it.
+7. (Revision 2.8) **Rewritten numbers.** The writers print a written value in their own format (for example `150.000000`
+   becomes `120.000`); the value is the SOURCE value, the text width is kept. CAESAR II opening the file is the Owner's check
+   (§12.6). A mixed v11/v14 pair is transferred only where the writers allow it (SIF: v11 on both sides).
 
 ---
 
 ## 14. Change log
+- **2.8 (6 Dec 2026, M3a):** transfer into existing TARGET fields (§7.1, §7.2, §7.4, §7.5 as built): `transfer.js`
+  (plan, write through Writer 1C, automatic proof), `transfer-worker.js`, U2 screen `transfer-view.js` (families, rows
+  with ticks, node-name overwrite and SIF piping-code opt-ins, Write, proof lines, downloads of the new CII, the audit
+  JSON `CIIFR.TransferAudit.v1`, the map JSON and the not-transferred CSV). The report's engine run is shared through
+  `buildCompareContext`; the report screen tells the transfer screen of each report (`onReport`). §7.2 rigid-weight
+  wording corrected. N4: a family compared in part shows its count and "(part not compared: STATE)". M3 split into M3a and
+  M3b (§11). Measured transfer times (§12.5).
 - **2.7 (6 Dec 2026, M2b-4):** hanger, nozzle and equipment layouts measured (§6.2.4: MISCEL_1 nozzle and hanger blocks,
   EQUIPMNT 6 rows by element pointer; v11 only). The engine's hanger rows shown as the Hangers family, its BLOCKED state
   named; hanger fields compared when the engine read the same IHGRNODE; nozzles and equipment compared per mapped node

@@ -33,3 +33,11 @@
 [data-cr] .cm-toolbar {display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.6rem 0;}
 [data-cr] .cm-table {max-height:28rem;overflow:auto;}
 [data-cr] .cm-details {white-space:pre-wrap;border:1px solid var(--line,#657080);border-radius:8px;padding:.8rem;margin:.6rem 0;}
+/* Transfer (M3a / U2). */
+[data-ct] {margin-top:1.4rem;border-top:1px solid var(--line,#657080);padding-top:.6rem;}
+[data-ct] .ct-families {display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;border:1px solid var(--line,#657080);border-radius:8px;padding:.5rem .8rem;}
+[data-ct] .cm-counts {font-weight:600;}
+[data-ct] .cm-toolbar {display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.6rem 0;}
+[data-ct] .cm-table {max-height:24rem;overflow:auto;}
+[data-ct] .cm-table table {min-width:860px;}
+[data-ct] .cm-details {white-space:pre-wrap;border:1px solid var(--line,#657080);border-radius:8px;padding:.8rem;margin:.6rem 0;}

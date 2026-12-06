@@ -4,6 +4,7 @@ import { inspectElementPair } from './element.js';
 import { inspectNodePair } from './node.js';
 import { mountCiifrMap } from './map-view.js';
 import { mountCiifrReport } from './report-view.js';
+import { mountCiifrTransfer } from './transfer-view.js';
 
 export function mountPropertyTransfer(root) {
   const panel=root.querySelector('[data-property-transfer-area]');
@@ -13,6 +14,8 @@ export function mountPropertyTransfer(root) {
   // Compare & Transfer M1 map (U0): its own inputs and state; it never writes CII bytes.
   const map=mountCiifrMap(panel);
   const report=mountCiifrReport(panel,map);
+  // Compare & Transfer M3a transfer (U2): writes a NEW TARGET copy only, through the CII Workspace writers, then proves it.
+  mountCiifrTransfer(panel,map,report);
   const $=s=>panel.querySelector(s);
   const $$=s=>[...panel.querySelectorAll(s)];
   const docs={source:null,target:null},files={source:0,target:0};
