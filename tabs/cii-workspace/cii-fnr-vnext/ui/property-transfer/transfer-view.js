@@ -10,7 +10,10 @@ const SIF_AUTHORITY = 'ENGINEER_ATTESTED_SAME_ACTIVE_PIPING_CODE';
 // Every tickable row is shown (review round 1, S2: a row the user cannot see must never be written). The list of rows not
 // transferred shows the first LIST_LIMIT; the CSV has them all.
 const LIST_LIMIT = 500;
-// Plain words for the reasons transfer.js gives (§7.5); an engine code is shown as it is.
+// M4b (review round 1, N6): the engine's Writer 2 delete refusing because TARGET is not read exactly enough to take a block out.
+const TARGET_NOT_EXACT = 'TARGET could not be read exactly enough to take a block out, so it stays, empty';
+// Plain words for the reasons transfer.js gives (§7.5); an engine code is shown as it is, except the engine's other Writer 2
+// delete refusals (WRITER_2_RESTRAINT_...), which keep their code in a sentence (review round 1, N6).
 export const REASON_TEXT = Object.freeze({
   UNTICKED: 'unticked', RESTRAINT_GROUP_UNTICKED: 'another row of this restraint was unticked (a restraint is written whole)',
   NO_WRITER_FAMILY: 'this family is compared, not written, in this step', GEOMETRY_NEVER_WRITTEN: 'geometry is never written',
@@ -61,6 +64,10 @@ export const REASON_TEXT = Object.freeze({
   // M4b: why a removal that empties its restraint block only clears its slot (the engine's Writer 2 delete codes, in words)
   RESTRAINT_BLOCK_KEPT_FOR_ADD: 'a restraint added in this transfer goes into the same block, so the block stays',
   RESTRAINT_BLOCK_DELETE_NOT_PLANNED: 'taking the emptied block out could not be confirmed on a copy of TARGET, so it stays, empty',
+  RESTRAINT_BLOCK_DELETE_NEXT_ROUND: 'more emptied blocks than one transfer takes out: the slot is cleared and the block stays, '
+    + 'empty; write, compare the new file again, then remove it',
+  WRITER_2_RESTRAINT_TARGET0_SHA256_MISMATCH: TARGET_NOT_EXACT, WRITER_2_RESTRAINT_TARGET0_BYTE_CUSTODY_REQUIRED: TARGET_NOT_EXACT,
+  WRITER_2_RESTRAINT_TARGET0_BYTE_LENGTH_MISMATCH: TARGET_NOT_EXACT, WRITER_2_RESTRAINT_24_ROW_PHYSICAL_CUSTODY_REQUIRED: TARGET_NOT_EXACT,
   WRITER_2_RESTRAINT_V11_LAYOUT_REQUIRED: 'a restraint block is taken out only in a CII v11 TARGET, so it stays, empty',
   WRITER_2_RESTRAINT_CONTROL_BLOCK_COUNT_MISMATCH: 'TARGET\'s restraint block count (CONTROL) does not match its restraint '
     + 'section, so the block stays, empty',
@@ -89,8 +96,9 @@ export const REMOVAL_REASON_TEXT = Object.freeze({
   RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET\'s restraint here is not in one single block the engine '
     + 'can clear, so it is not removed',
 });
+const writer2Text = (c) => (/^WRITER_2_RESTRAINT_/.test(c) ? 'the engine could not confirm taking the block out (' + c + '), so it stays, empty' : c);
 export const reasonText = (code, slot = null) => (code ? String(code).split(', ')
-  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || REASON_TEXT[c] || c).join('; ') : '');
+  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || REASON_TEXT[c] || writer2Text(c)).join('; ') : '');
 
 /** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. reportApi: mountCiifrReport's result. */
 /** A writer refusal in words (review round 1, N13): a value the writer cannot print exactly is named; the code is kept. */

@@ -12,7 +12,7 @@ import { readCiiForMap, mapCiiPair } from '../tabs/cii-workspace/cii-fnr-vnext/u
 import { buildCompareContext, buildCompareReport } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report.js';
 import { runTransfer, planBlockDeletes, carryBlockDeletes, planNewBlocks, writeTransfer, proveTransfer, NOT_TRANSFERRED, NO_SINGLE_BLOCK,
   BLOCK_DELETE_RULE, BLOCK_DELETE_ID } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer.js';
-import { RESTRAINT_PRESENCE } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report-text.js';
+import { RESTRAINT_PRESENCE, transferRowKeys, transferTickable } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report-text.js';
 import { REASON_TEXT, reasonText } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js';
 import { intakeCiiWorkspaceDocument } from '../tabs/cii-workspace/cii-workspace-intake.js';
 import { makeSyntheticPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/synthetic-pair.js';
@@ -140,6 +140,49 @@ test('BM2 source -> step10: eight blocks out in three rounds, then node 3379 int
   assert.deepEqual([before.blocks, after.blocks, after.empty], [58, 51, []]);
   untouchedSame(before, after, touchedNodes(r));
   assert.equal(r.sha256, 'dcd5f26155f6e8752630ddfc26105392c66cff0b79b9b31b6bf1e590d2bddc01');
+  // A pointer moved in several rounds is one change, owned as in one round (review round 1, N3): by the removals of every block
+  // taken out before it, in any round, or, when it goes to 0, by its own block's only. CONTROL by all eight.
+  const delChanges = r.audit.changes.filter((x) => x.rule === BLOCK_DELETE_RULE);
+  for (const c of delChanges.filter((x) => x.field === 'ELEMENT_RESTRAINT_POINTER')) {
+    const old = Number(c.before), mine = d.blocks.filter((b) => (Number(c.after) === 0 ? b.pointer === old : b.pointer < old)).flatMap((b) => b.nodes);
+    assert.deepEqual([...new Set(c.rows.map((k) => k.split('|')[3].slice(5)))].sort(), mine.sort(), 'pointer ' + old);
+  }
+  assert.equal(delChanges.filter((x) => x.field === 'ELEMENT_RESTRAINT_POINTER' && Number(x.after) === 0).length, 8);
+  assert.equal(delChanges.find((x) => x.field === 'CONTROL_RESTRAINT_BLOCK_COUNT').operations.length, 8);
+});
+
+test('BM2 with the ticks the screen sends: the same eight blocks out in three rounds (the tick keys hold on each copy)', async () => {
+  const p = input(text(FILES.bms), text(FILES.bm10), 'bms.cii', 'bm10.cii');
+  const i = { map: p.map, source: { bytes: p.sb, name: 'bms.cii', doc: p.S }, target: { bytes: p.tb, name: 'bm10.cii', doc: p.T } };
+  const report = await buildCompareReport(i, { context: await buildCompareContext(i), createdAt: 'T' });
+  // As the screen: every row it offers in the picked family ticked (with the remove box, the restraints only TARGET has too,
+  // also those the engine refuses on TARGET and lets through on a copy: 3420, 3590, 3410).
+  const tick = transferRowKeys(report).filter((k, n) => report.rows[n].family === 'Restraints' && transferTickable(report.rows[n]));
+  const r = await transfer(p, { ...REMOVE, tick });
+  assert.deepEqual([r.written, failed(r.proof)], [true, []]);
+  assert.deepEqual(r.audit.deletedBlocks.blocks.map((b) => [b.round, b.pointer]), [[1, 3], [1, 4], [1, 5], [1, 53], [1, 58], [2, 52], [2, 57], [3, 51]]);
+  assert.equal(r.sha256, 'dcd5f26155f6e8752630ddfc26105392c66cff0b79b9b31b6bf1e590d2bddc01');
+});
+
+test('the rounds limit: blocks still emptied when the rounds run out clear their slots and say so', async () => {
+  const r = await transfer(input(text(FILES.bms), text(FILES.bm10), 'bms.cii', 'bm10.cii'), { ...REMOVE, blockDeleteRounds: 1 });
+  assert.deepEqual([r.written, failed(r.proof)], [true, []]);
+  assert.deepEqual(r.audit.deletedBlocks.blocks.map((b) => b.nodes.join(',')), ['120', '210', '280', '3430', '3600']);
+  const rm = removals(r), next = 'clear: ' + NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NEXT_ROUND;
+  assert.deepEqual([rm['3420'], rm['3590']], [next, next]);
+  assert.equal(rm['3410'], undefined);                              // still refused: its node touches two blocks
+  assert.match(reasonText(NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NEXT_ROUND), /write, compare the new file again, then remove it$/);
+});
+
+test('an engine refusal that names one block keeps that block only; the other eight are taken out', async () => {
+  // A TAG left in the empty slot 6 of block 26 (node 910's): the engine refuses that block; the round goes on with the rest.
+  const L = text(FILES.ef10).split('\n'), s = L.indexOf('#$ RESTRANT'), row = s + 1 + 25 * 24 + 5 * 4 + 2;
+  assert.match(L[row], /^\s*0 /);
+  L[row] = L[row].replace(/^(\s*)0 /, '$13 ABC');
+  const r = await transfer(input(text(FILES.efs), L.join('\n'), 'efs.cii', 't.cii'), REMOVE);
+  assert.deepEqual([r.written, failed(r.proof)], [true, []]);
+  assert.deepEqual(removals(r), Object.fromEntries(EF05_OUT.map((n, k) => [n, n === '910' ? 'clear: WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE' : 'block ' + EF05_BLOCKS[k]])));
+  assert.deepEqual(r.audit.deletedBlocks.rounds.map((x) => x.blocks), [8]);
 });
 
 test('blocks taken out first, then new blocks: EF-05 supports-edits -> source and BM2 step10 -> source', async () => {
@@ -232,6 +275,11 @@ test('proof: the block delete must give exactly its copy, round by round; each t
   const t1 = await prove({ written: withChanges(changes.map((c) => (c === ptr ? { ...c, after: String(Number(c.after) + 1).padStart(13) } : c))) });
   assert.deepEqual(failed(t1), ['bytes']);
   assert.match(checkText(t1, 'bytes'), /NOT as audited/);
+  // A pointer moved, audited as two changes: the bytes replay and the cuts are where they were; the count of changes is not.
+  const half = changes.flatMap((c) => (c === ptr ? [{ ...c, byteEnd: c.byteStart + 6, before: c.before.slice(0, 6), after: c.after.slice(0, 6) },
+    { ...c, byteStart: c.byteStart + 6, before: c.before.slice(6), after: c.after.slice(6) }] : [c]));
+  assert.equal(half.length, changes.length + 1);
+  assert.deepEqual(failed(await prove({ written: withChanges(half) })), ['bytes']);
   // A block taken out, audited as two changes: the bytes still replay, the count does not.
   const blk = changes.find((c) => isDel(c) && c.field === 'RESTRAINT_BLOCK_REMOVED'), mid = blk.byteStart + 1000;
   const split = changes.flatMap((c) => (c === blk ? [{ ...c, byteEnd: mid, before: c.before.slice(0, 1000) }, { ...c, byteStart: mid, before: c.before.slice(1000) }] : [c]));
@@ -242,6 +290,12 @@ test('proof: the block delete must give exactly its copy, round by round; each t
   // A round said to take out other blocks than it did (as many): its validator, run again, disagrees.
   const t4 = await prove({ deleted: { ...deleted, rounds: deleted.rounds.map((x, k) => (k === 0 ? { ...x, pointers: [...x.pointers.slice(0, -1), x.pointers[x.pointers.length - 1] - 1] } : x)) } });
   assert.deepEqual(failed(t4), ['validators']);
+  // The proof never reads the planner's own copy document (review round 1, S1): a forged one changes nothing.
+  assert.deepEqual(failed(await prove({ deleted: { ...deleted, document: context.targetDocument } })), []);
+  // A block listed with another TARGET number (as many blocks): its cut is not where that block starts.
+  const t9 = await prove({ planned: { ...planned, blockDeletes: { ...planned.blockDeletes,
+    blocks: planned.blockDeletes.blocks.map((b, k) => (k === 0 ? { ...b, pointer: b.pointer + 1 } : b)) } } });
+  assert.deepEqual(failed(t9), ['bytes']);
   // The plan lists one block fewer.
   const t5 = await prove({ planned: { ...planned, blockDeletes: { ...planned.blockDeletes, blocks: planned.blockDeletes.blocks.slice(1) } } });
   assert.deepEqual(failed(t5), ['reread', 'bytes', 'validators']);
@@ -299,9 +353,14 @@ test('the engine refusing a forged document, or a throw inside the stage, keeps 
   // Anything thrown inside the stage (here by the progress callback) keeps M4a too, and the transfer goes on.
   const throwing = (m) => { if (/^taking out the emptied restraint blocks/.test(m)) throw new Error('stage'); };
   assert.deepEqual(keptWhy(await planBlockDeletes(context, report, picks, throwing)), [NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NOT_PLANNED]);
-  for (const code of [NOT_TRANSFERRED.RESTRAINT_BLOCK_KEPT_FOR_ADD, NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NOT_PLANNED]) {
+  for (const code of [NOT_TRANSFERRED.RESTRAINT_BLOCK_KEPT_FOR_ADD, NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NOT_PLANNED,
+    NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NEXT_ROUND]) {
     assert.ok(REASON_TEXT[code], code);
   }
+  // (review round 1, N6) The engine's other delete codes in words.
+  assert.match(reasonText('WRITER_2_RESTRAINT_TARGET0_SHA256_MISMATCH'), /^TARGET could not be read exactly enough to take a block out/);
+  assert.equal(reasonText('WRITER_2_RESTRAINT_SLOT_SHAPE_REQUIRED'),
+    'the engine could not confirm taking the block out (WRITER_2_RESTRAINT_SLOT_SHAPE_REQUIRED), so it stays, empty');
   // Blocks only (no value written, no new block): the proof still re-runs the delete validator; a round said to take out
   // another block than it did fails it.
   const del = await planBlockDeletes(context, report, picks);
@@ -314,4 +373,17 @@ test('the engine refusing a forged document, or a throw inside the stage, keeps 
   assert.deepEqual(failed(await prove()), []);
   const other = await prove({ deleted: { ...deleted, rounds: deleted.rounds.map((x) => ({ ...x, pointers: [...x.pointers.slice(0, -1), x.pointers[x.pointers.length - 1] - 1] })) } });
   assert.deepEqual(failed(other), ['validators']);
+  // (review round 1, S1) A copy that is not the rounds' last: node 910's block's owner points at another element's block
+  // instead of 0, the audit and the new file made to agree with it. The bytes, the re-read and the validators fail.
+  const changes = written.audit.changes;
+  const toZero = changes.find((c) => c.field === 'ELEMENT_RESTRAINT_POINTER' && Number(c.after) === 0 && c.rows.some((k) => k.split('|')[3] === 'node 910'));
+  const aliased = changes.map((c) => (c === toZero ? { ...c, after: '1'.padStart(13) } : c));
+  const t0 = latin1(p.tb);
+  let out = '', cur = 0;
+  for (const c of aliased.filter((x) => x.rule === BLOCK_DELETE_RULE).sort((a, b) => a.byteStart - b.byteStart)) { out += t0.slice(cur, c.byteStart) + c.after; cur = c.byteEnd; }
+  const X = bytes(out + t0.slice(cur)), sX = sha(X);
+  const alias = await prove({ deleted: { ...deleted, bytes: X },
+    written: { ...written, bytes: X, sha256: sX, audit: { ...written.audit, changes: aliased, output: { ...written.audit.output, sha256: sX } } } });
+  assert.deepEqual(failed(alias), ['reread', 'bytes', 'validators']);
+  assert.match(checkText(alias, 'reread'), /element 909-910 points at block 1 \(its block was taken out\)/);
 });
