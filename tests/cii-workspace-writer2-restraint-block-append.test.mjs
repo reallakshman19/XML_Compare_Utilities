@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { intakeCiiWorkspaceDocument } from '../tabs/cii-workspace/cii-workspace-intake.js';
 import { buildCiiWriter2RestraintBlockAppendPlan, RESTRAINT_BLOCK_APPEND, CII_WRITER_2_RESTRAINT_BLOCK_APPEND_POLICY,
   cleanEmptySlotRows } from '../tabs/cii-workspace/cii-workspace-writer2-restraint-block-append-plan.js';
-import { applyCiiWriter2RestraintBlockAppend } from '../tabs/cii-workspace/cii-workspace-writer2-restraint-block-append-write.js';
+import { applyCiiWriter2RestraintBlockAppend, _test as W } from '../tabs/cii-workspace/cii-workspace-writer2-restraint-block-append-write.js';
 import { validateCiiWriter2RestraintBlockAppend } from '../tabs/cii-workspace/cii-workspace-writer2-restraint-block-append-validation.js';
 import { CII_WRITER_2_RESTRAINT_CREATE_BLOCKER } from '../tabs/cii-workspace/cii-workspace-writer2-restraint-delete-compaction-plan.js';
 import { sha256CiiByteString } from '../tabs/cii-workspace/cii-workspace-byte-sha256.js';
@@ -114,11 +114,18 @@ test('write: a TARGET whose bytes are not its intake\'s is refused; the delete p
   assert.throws(() => applyCiiWriter2RestraintBlockAppend({ targetDocument: { ...d, contentSha256: 'a'.repeat(64) }, targetNodes: NINE }),
     /TARGET0_SHA256_MISMATCH/);
   assert.equal(CII_WRITER_2_RESTRAINT_CREATE_BLOCKER, 'WRITER_2_RESTRAINT_BLOCK_CREATE_ALLOCATION_NOT_QUALIFIED');
-  // A CONTROL count that reads as 192 but is not in the field's own layout is not overwritten.
+  // A CONTROL count that reads as 192 but is not in the field's own layout (left-justified, zero-padded) is refused by the plan
+  // (review round 1, S2), so the writer never overwrites it.
   const row2 = controlRow2(EF05);
-  const leftJustified = await intake(EF05.replace(row2, row2.slice(0, 41) + '192'.padEnd(13) + row2.slice(54)));
-  assert.equal(buildCiiWriter2RestraintBlockAppendPlan({ targetDocument: leftJustified, targetNodes: NINE }).ready, true);
-  assert.throws(() => applyCiiWriter2RestraintBlockAppend({ targetDocument: leftJustified, targetNodes: NINE }), /CONTROL_PREIMAGE_MISMATCH/);
+  for (const field of ['192'.padEnd(13), '0000000000192']) {
+    const odd = await intake(EF05.replace(row2, row2.slice(0, 41) + field + row2.slice(54)));
+    const plan = buildCiiWriter2RestraintBlockAppendPlan({ targetDocument: odd, targetNodes: NINE });
+    assert.deepEqual([plan.ready, plan.blockers], [false, [B.CONTROL_LAYOUT]], field);
+    assert.throws(() => applyCiiWriter2RestraintBlockAppend({ targetDocument: odd, targetNodes: NINE }), /APPEND_BLOCKED:RESTRAINT_BLOCK_APPEND_CONTROL_COUNT_NOT_RIGHT_JUSTIFIED/);
+    // The writer's own preimage check still refuses a plan that does not hold on these bytes.
+    const good = buildCiiWriter2RestraintBlockAppendPlan({ targetDocument: await doc(), targetNodes: NINE });
+    assert.throws(() => W.controlChange(odd, good), /CONTROL_PREIMAGE_MISMATCH/);
+  }
 });
 
 test('validator: blind to the writer, it names a moved old block, a wrong pointer, a wrong count, a stray byte, a non-template row', async () => {
@@ -138,6 +145,7 @@ test('validator: blind to the writer, it names a moved old block, a wrong pointe
     ['CONTROL 200', good.replace(controlRow2(good), controlRow2(good).slice(0, 41) + '200'.padStart(13) + controlRow2(good).slice(54)), /field 4 192 -> 200, planned 201/],
     ['stray byte in ELEMENTS', (() => { const l = good.split('\n'); const i = l.indexOf('#$ ELEMENTS') + 1; l[i] = l[i].slice(0, 10) + '9' + l[i].slice(11); return l.join('\n'); })(),
       /line \d+ changed/],
+    ['RESTRANT marker line (review round 1, N1)', good.replace('#$ RESTRANT\n', '#$ RESTRANT  \n'), /RESTRANT marker line changed/],
     ['new row not the template', (() => { const l = good.split('\n'); const i = l.indexOf('#$ RESTRANT') + 1 + 192 * 24 + 1; l[i] = l[i].replace('0.000000', '1.000000'); return l.join('\n'); })(),
       /new RESTRANT row \d+ is not the empty-slot template/],
   ];

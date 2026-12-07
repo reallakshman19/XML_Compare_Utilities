@@ -10,9 +10,9 @@
 ## 0. Owner decisions this revision rests on
 
 | Date | Owner's words | What it fixes in this spec |
+|---|---|---|
 | 7 Dec | "Yes, plan M4c" | M4c measured and planned (`step7/mct/M4C-PLAN.md`): CAESAR II appends a new restraint block after the last one, on the element whose TO node the restraint is at, CONTROL count + 1. |
 | 7 Dec | "Yes, start M4c" | Engine change E2 approved as planned: a separate Writer 2 rule that appends empty blocks (append at the end, not in element order; restraints with a TAG or GUID still refused); the values go in through the existing Writer 1B slot rule. §7.2, §7.4. |
-|---|---|---|
 | 2 Dec | "read XML C-> Utilities-> CII Find & Replace>↔ CII Find & Replace VNext · Standalone->CIIFR_GEO · Geometry correspondence->Selected pair · candidates, residuals and witnesses. This will be our basis for Node mapping to be used for transfers and Compare." | Nodes are paired by geometry with the CIIFR_GEO engine (Method C). Every pair carries its candidates, residuals and witnesses (section 5). |
 | 2 Dec | "Transfer (between 2 files) and Compare go hand in hand. First Mapp the nodes between source and target. Compare or Transfer. Compare->show report. Transfer->Show report->transfer from source to target." | One flow: Map, then Compare (report) or Transfer (report, then write). Section 4. |
 | 2 Dec | "Report: shows diff in process data, restraint, rigids and other Node pointer / (To Node) based data." | The report families and keys. Section 6. |
@@ -738,10 +738,12 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   families. (Review round 1) `RESTRAINT_FREE_SLOT_TAKEN_IN_THIS_TRANSFER` and `RESTRAINT_RECORD_NOT_IN_NODE_BLOCK`
   (§7.2); a refused removal is worded as a removal ("... so it is not removed"), not as an add that needs a new block.
 - (Revision 4.0, M4c) E2's own refusals: `RESTRAINT_BLOCK_APPEND_V11_REQUIRED`, `..._POINTER_CUSTODY_REQUIRED`,
-  `..._RESTRANT_SECTION_INVALID`, `..._CONTROL_COUNT_MISMATCH`, `..._EMPTY_SLOT_TEMPLATE_REQUIRED`, `..._POINTER_OVERFLOW`,
+  `..._RESTRANT_SECTION_INVALID`, `..._CONTROL_COUNT_MISMATCH`, `..._CONTROL_COUNT_NOT_RIGHT_JUSTIFIED` (review round 1: the
+  count is only overwritten in CAESAR II's own right-justified layout), `..._EMPTY_SLOT_TEMPLATE_REQUIRED`, `..._POINTER_OVERFLOW`,
   `..._NODE_INVALID`, `..._NODE_HAS_BLOCK` (blocks on two elements at the node), `..._NODE_HAS_RECORD`, `..._OWNER_NOT_UNIQUE`
   (a branch), `..._OWNER_HAS_BLOCK`, `..._NEXT_TO_ANOTHER_NEW_BLOCK`; and `RESTRAINT_NEW_BLOCK_NEXT_ROUND`,
-  `RESTRAINT_NEW_BLOCK_NOT_PLANNED` (the copy's map, validator or re-plan disagreed: nothing appended). All in words. The
+  `RESTRAINT_NEW_BLOCK_NOT_PLANNED` (the copy's map, validator or re-plan disagreed, or the engine refused on the copy path:
+  nothing appended, and the rest of the transfer is still written; review round 1, S2). All in words. The
   result lists each new block ("node 910 on element 909-910 (block 193)"); the audit adds `newBlocks` (rule, blocks,
   validator, the copy's sha) and names TARGET, not the copy.
 
@@ -1093,6 +1095,14 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.0 review round 1 (7 Dec 2026, PR #340):** S1: on E2's copy, the adds TARGET could not take that get no new
+  block in this round stay unwritten (they keep their own reason), so a refused neighbour can no longer take the free slot of
+  a new block (§7.2). S2: a CONTROL count not right-justified is refused by E2's plan
+  (`..._CONTROL_COUNT_NOT_RIGHT_JUSTIFIED`), and any engine refusal on the copy path lists the adds
+  (`RESTRAINT_NEW_BLOCK_NOT_PLANNED`) instead of stopping the transfer (§7.5). N1: E2's validator compares the RESTRANT marker
+  line. N2: the proof runs E2's validator again on the copy, checks the copy's sha against E2 and the audit, and counts E2's
+  changes (one CONTROL, one pointer per block, one insertion) (§7.4). N3: the §0 table. N5: tests for `NOT_PLANNED` and the
+  rounds limit (blocks still open when the rounds run out are listed as `RESTRAINT_NEW_BLOCK_NEXT_ROUND`). N6: page wording.
 - **4.0 (7 Dec 2026, M4c):** a restraint added where TARGET has no restraint block: engine change E2 (Owner: "Yes, start
   M4c"), Writer 2 rule `CII_WRITER_2_RESTRAINT_BLOCK_APPEND` (plan, write, validator) appends an empty block as CAESAR II
   does, then Writer 1B fills it (§7.2); the proof proves E2's changes against TARGET and the slot changes against the copy,

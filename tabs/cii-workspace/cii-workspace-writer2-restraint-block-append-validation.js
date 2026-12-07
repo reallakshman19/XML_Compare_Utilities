@@ -72,6 +72,8 @@ export function validateCiiWriter2RestraintBlockAppend({ before, after, writerRe
         fail('line ' + (i + 1) + ' field 4 ' + fieldOf(b.text) + ' -> ' + fieldOf(a.text) + ', planned ' + expected);
       }
     }
+    // The RESTRANT marker line itself (review round 1, N1).
+    if (!A.lines[iA] || !sameLine(A.lines[iA], B.lines[iB])) fail('RESTRANT marker line changed');
     // RESTRANT: the old rows the same, then n blocks of TARGET's first clean empty slot.
     for (let r = 0; r < eB.rows.length; r += 1) if (!eA.rows[r] || !sameLine(eA.rows[r], eB.rows[r])) { fail('RESTRANT row ' + (r + 1) + ' changed'); break; }
     let template = null;

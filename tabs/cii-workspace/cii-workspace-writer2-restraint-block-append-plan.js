@@ -21,6 +21,7 @@ export const RESTRAINT_BLOCK_APPEND = Object.freeze({
   CUSTODY_REQUIRED: 'RESTRAINT_BLOCK_APPEND_POINTER_CUSTODY_REQUIRED',
   SECTION_INVALID: 'RESTRAINT_BLOCK_APPEND_RESTRANT_SECTION_INVALID',
   CONTROL_MISMATCH: 'RESTRAINT_BLOCK_APPEND_CONTROL_COUNT_MISMATCH',
+  CONTROL_LAYOUT: 'RESTRAINT_BLOCK_APPEND_CONTROL_COUNT_NOT_RIGHT_JUSTIFIED',
   TEMPLATE_REQUIRED: 'RESTRAINT_BLOCK_APPEND_EMPTY_SLOT_TEMPLATE_REQUIRED',
   POINTER_OVERFLOW: 'RESTRAINT_BLOCK_APPEND_POINTER_OVERFLOW',
   NODE_INVALID: 'RESTRAINT_BLOCK_APPEND_NODE_INVALID',
@@ -58,6 +59,13 @@ function sectionValues(physicalFile, name, rowIndex) {
   if (markerIndex < 0) return null;
   const row = lines[markerIndex + 1 + rowIndex];
   return row && markerName(row.text) === null ? decodeCiiNumericRow(row.text) : null;
+}
+/** The raw text of field 4 (columns 42-54) of a section row, or null. */
+function sectionField4(physicalFile, name, rowIndex) {
+  const lines = physicalFile?.lines || [];
+  const markerIndex = lines.findIndex((line) => markerName(line.text) === name);
+  const row = markerIndex >= 0 ? lines[markerIndex + 1 + rowIndex] : null;
+  return row && markerName(row.text) === null ? String(row.text).slice(41, 54) : null;
 }
 function prefixedText(row) {
   const match = String(row ?? '').match(/^\s*(\d+)\s?(.*)$/);
@@ -106,6 +114,8 @@ export function buildCiiWriter2RestraintBlockAppendPlan({ targetDocument, target
   const blockCountBefore = envelope ? envelope.rows.length / BLOCK_ROWS : null;
   const controlCountBefore = Number(sectionValues(physicalFile, 'CONTROL', 1)?.[3]);
   if (!Number.isSafeInteger(controlCountBefore) || controlCountBefore !== blockCountBefore) blockers.push(B.CONTROL_MISMATCH);
+  // (review round 1, S2) The writer overwrites the count only in its own I13 layout (right-justified): refuse it here, not there.
+  else if (sectionField4(physicalFile, 'CONTROL', 1) !== String(controlCountBefore).padStart(13, ' ')) blockers.push(B.CONTROL_LAYOUT);
   const pointers = Object.values(custody.byParsedElementIndex || {}).map((b) => b.pointer).filter((p) => p > 0);
   if (pointers.some((p) => p > blockCountBefore)) blockers.push(B.CONTROL_MISMATCH);
   const template = envelope ? emptySlotTemplate(physicalFile, envelope) : null;

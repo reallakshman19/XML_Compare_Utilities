@@ -1,7 +1,7 @@
 // CIIFR Compare & Transfer M4c: a restraint TARGET lacks, at a node where TARGET has no restraint block, is added into a new,
 // empty block the engine appends first (Writer 2 rule CII_WRITER_2_RESTRAINT_BLOCK_APPEND, change E2, as CAESAR II adds one:
 // after the last block, on the element whose TO node the restraint is at, CONTROL count + 1), then filled by Writer 1B as in
-// M4a. Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 4.0, §7.6. Real public pairs only (EF-05, BM2); nodes measured by the M4c
+// M4a. Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 4.0, §7.2, §7.4, §7.5. Real public pairs only (EF-05, BM2); nodes measured by the M4c
 // survey (D:/t/m4c-measure/probe-need.out). The new files are checked by the engine's own read and line by line against TARGET.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,6 +42,8 @@ const transfer = (p, picks = {}) => runTransfer({ map: p.map, source: { bytes: p
 const cache = new Map();
 function prepared(a, b, texts = null) {
   const name = a + '>' + b;
+  // At most two compared pairs are kept (EF-05 contexts are large; review round 1 tests ran out of memory with all kept).
+  if (!cache.has(name) && cache.size >= 2) cache.delete(cache.keys().next().value);
   if (!cache.has(name)) cache.set(name, (async () => {
     const [st, tt] = texts || [text(FILES[a]), text(FILES[b])];
     const p = input(st, tt, a + '.cii', b + '.cii');
@@ -96,7 +98,7 @@ test('EF-05 step 10 -> source: nine restraints go into nine new blocks, two into
   pointerChanges.forEach((c, i) => assert.ok(c.rows.length > 0 && c.rows.every((k) => k.includes('|node ' + result.audit.newBlocks.blocks[i].node + '|')), c.rows.join()));
   assert.match(checkText(result.proof, 'bytes'), /^9 new restraint block\(s\): 18954 bytes added by 11 audited change\(s\); then \d+ byte\(s\) changed, 0 outside/);
   assert.match(checkText(result.proof, 'reread'), /restraints: 11 added, 0 removed\): restraintNodeCount 192 -> 203, restraintRecordCount 192 -> 203$/);
-  assert.match(checkText(result.proof, 'validators'), /PASS; new-block validator: PASS$/);
+  assert.match(checkText(result.proof, 'validators'), /PASS; new-block validator \(run again on the copy\): PASS$/);
   // The engine's own read: every restraint of SOURCE now in the new file with SOURCE's values (the round trip back to step 10),
   // each of the nine in slot 1 of its new block.
   const source = await restraintsOf(p.sb, 's.cii'), after = await restraintsOf(result.bytes, 'n.cii');
@@ -109,18 +111,18 @@ test('EF-05 step 10 -> source: nine restraints go into nine new blocks, two into
   assert.equal(lines.newRows.filter((l, i) => i % 24 >= 4 && l !== text(FILES.efs).split('\n')[text(FILES.efs).split('\n').indexOf('#$ RESTRANT') + 5 + (i % 4)]).length, 0);
 });
 
-test('BM2 step 10 -> source: five new blocks in one round; two next to them and one sharing a slot wait; later rounds add them', async () => {
+test('BM2 step 10 -> source: six new blocks in one round; the two next to them wait; the next round adds them', async () => {
   const p = input(text(FILES.bm10), text(FILES.bms), 'bm10.cii', 'bms.cii');
   const one = await transfer(p);
   assert.deepEqual(failed(one.proof), []);
-  assert.equal(newBlockNodes(one).length, 5);
-  assert.equal(addsWritten(one).length, 7);
+  // (review round 1, S1) Node 3420, which waits, no longer takes the free slot of node 3430's new block (3420-3430).
+  assert.deepEqual(newBlockNodes(one), ['120', '210', '280', '3410', '3430', '3590']);
+  assert.equal(addsWritten(one).length, 8);
   const waiting = notWritten(one);
-  assert.deepEqual(Object.values(waiting).sort(), [RESTRAINT_BLOCK_APPEND.NEXT_TO_ANOTHER_NEW_BLOCK,
-    RESTRAINT_BLOCK_APPEND.NEXT_TO_ANOTHER_NEW_BLOCK, NOT_TRANSFERRED.RESTRAINT_FREE_SLOT_TAKEN_IN_THIS_TRANSFER]);
+  assert.deepEqual(waiting, { 3420: RESTRAINT_BLOCK_APPEND.NEXT_TO_ANOTHER_NEW_BLOCK, 3600: RESTRAINT_BLOCK_APPEND.NEXT_TO_ANOTHER_NEW_BLOCK });
   assert.match(reasonText(RESTRAINT_BLOCK_APPEND.NEXT_TO_ANOTHER_NEW_BLOCK), /write, compare the new file again, then add this one$/);
-  // SOURCE again onto each new file, until nothing waits: nodes 3410, 3420 and 3430 are a chain of neighbours, so the chain
-  // takes one more round per link. Every round's proof is green and adds only what waited.
+  // SOURCE again onto the new file: 3420 goes into a free slot of 3430's block, 3600 into a new block. Every round's proof
+  // is green and adds only what waited.
   let last = one, rounds = 1;
   const added = [];
   while (Object.keys(notWritten(last)).length && rounds < 4) {
@@ -131,7 +133,7 @@ test('BM2 step 10 -> source: five new blocks in one round; two next to them and 
     assert.ok(addsWritten(last).length > 0 && addsWritten(last).every((n) => before.includes(n)), 'round ' + rounds);
     added.push(...addsWritten(last));
   }
-  assert.deepEqual([rounds, added.sort()], [3, Object.keys(waiting).sort()]);
+  assert.deepEqual([rounds, added.sort()], [2, Object.keys(waiting).sort()]);
   const source = await restraintsOf(p.sb, 's.cii'), after = await restraintsOf(last.bytes, 'n.cii');
   for (const node of [...Object.keys(waiting), ...newBlockNodes(one)]) assert.deepEqual(values(after[node]), values(source[node]), 'node ' + node);
 });
@@ -211,6 +213,71 @@ test('a new block that would make another add of this transfer unclear is left f
   assert.match(reasonText(NOT_TRANSFERRED.RESTRAINT_NEW_BLOCK_NEXT_ROUND), /then add this one$/);
 });
 
+test('a neighbour E2 refuses does not take the free slot of a new block (review round 1, S1); the next run adds it there', async () => {
+  // SOURCE: BM2 source plus restraints at nodes 3130 (a branch: no unique owner) and 3180 (element 3130-3180), in free slots of
+  // one block. TARGET: BM2 source. Node 3180 gets a new block on 3130-3180; node 3130 keeps E2's own refusal and is not put
+  // into 3180's block in this transfer; the next transfer adds it into that block's next free slot.
+  const T = text(FILES.bms), lines = T.split(/\r?\n/), s = lines.indexOf('#$ RESTRANT');
+  let e = s + 1; while (!lines[e].startsWith('#$')) e += 1;
+  const rows = lines.slice(s + 1, e); let at = -1;
+  for (let b = 0; b < rows.length / 24 && at < 0; b += 1) {
+    const empty = [0, 1, 2, 3, 4, 5].filter((k) => /^\s*0\.0+\s+0\.0+\s/.test(rows[b * 24 + k * 4]));
+    if (empty.length >= 3 && empty.includes(4) && empty.includes(5)) at = b * 24;
+  }
+  const f = (row, field, value) => ({ kind: 'SECTION_FIELD', section: 'RESTRANT', row, field, value });
+  const add = (node, row) => [f(row, 0, node), f(row, 1, 14), f(row, 4, 0.3), f(row + 1, 1, 1)];
+  const st = makeSyntheticPair(T, [...add(3130, at + 16), ...add(3180, at + 20)]).text;
+  const p = input(st, T, 's.cii', 't.cii');
+  const r = await transfer(p);
+  assert.deepEqual(failed(r.proof), []);
+  assert.deepEqual(r.audit.newBlocks.blocks, [{ node: '3180', pointer: 52, element: '3130-3180', end: 'TO' }]);
+  assert.deepEqual(notWritten(r), { 3130: RESTRAINT_BLOCK_APPEND.OWNER_NOT_UNIQUE });
+  assert.deepEqual(newBlockNodes(r), ['3180']);
+  const again = await transfer(input(st, latin1(r.bytes), 's.cii', 't1.cii'));
+  assert.deepEqual([failed(again.proof), addsWritten(again), again.audit.newBlocks], [[], ['3130'], null]);
+  assert.deepEqual((await restraintsOf(again.bytes, 'n.cii'))['3130'].map((q) => [q.pointer, q.slot]), [[52, 2]]);
+});
+
+// The adds a plan did not write, node -> reason (planNewBlocks' own rows).
+const waitingIn = (planned) => Object.fromEntries(planned.rows.filter((x) => x.row.family === 'Restraints' && x.row.property === RESTRAINT_PRESENCE
+  && x.slot === 'CREATE' && x.state !== 'WRITE').map((x) => [x.row.targetKey.slice(5), x.reason]));
+
+test('a CONTROL count not in CAESAR II\'s layout: no new block, the rest is still written (review round 1, S2)', async () => {
+  // TARGET's CONTROL restraint count left-justified (it reads as 192): E2's plan refuses it; the free-slot adds are written.
+  const T = text(FILES.efs), l = T.split('\n'), c = l.indexOf('#$ CONTROL') + 2;
+  l[c] = l[c].slice(0, 41) + '192'.padEnd(13) + l[c].slice(54);
+  const r = await transfer(input(text(FILES.ef10), l.join('\n'), 's.cii', 't.cii'));
+  assert.deepEqual([r.written, failed(r.proof), r.audit.newBlocks, addsWritten(r)], [true, [], null, ['800', '4650']]);
+  assert.deepEqual(new Set(Object.values(notWritten(r))), new Set([RESTRAINT_BLOCK_APPEND.CONTROL_LAYOUT]));
+  assert.equal(Object.keys(notWritten(r)).length, 9);
+});
+
+test('an engine refusal past E2\'s plan lists the adds as not planned; it never stops the transfer (review round 1, S2, N5)', async () => {
+  // Here the TARGET document is not its bytes, so E2's writer refuses: no copy, the nine adds are listed.
+  const p = await prepared('ef10', 'efs');
+  const forged = { ...p.context, targetDocument: { ...p.context.targetDocument, contentSha256: 'a'.repeat(64) } };
+  const np = await planNewBlocks(forged, p.report, { families: R });
+  assert.equal(np.staged, null);
+  assert.deepEqual(new Set(Object.values(waitingIn(np.planned))), new Set([NOT_TRANSFERRED.RESTRAINT_NEW_BLOCK_NOT_PLANNED]));
+  assert.equal(Object.keys(waitingIn(np.planned)).length, 9);
+});
+
+test('when the rounds run out, the blocks still open wait for the next transfer (review round 1, N5)', async () => {
+  // SOURCE: EF-05 source plus restraints at node 120 (block 2) and node 1500 (block 2). TARGET: EF-05 supports-edits, where
+  // node 90 is added into block 2. Round 1: a block for 120 (on 90-120) would give node 90 two blocks, so it is dropped; the
+  // block for 1500 needs a second round. With one round both wait; with the default, 1500 gets its block.
+  const f = (row, field, value) => ({ kind: 'SECTION_FIELD', section: 'RESTRANT', row, field, value });
+  const st = makeSyntheticPair(text(FILES.efs), [f(28, 0, 120), f(28, 1, 14), f(28, 4, 0.3), f(29, 1, 1),
+    f(32, 0, 1500), f(32, 1, 14), f(32, 4, 0.3), f(33, 1, 1)]).text;
+  const p = await prepared('efs+120+1500', 'efe', [st, text(FILES.efe)]);
+  const one = await planNewBlocks(p.context, p.report, { families: R, newBlockRounds: 1 });
+  assert.equal(one.staged, null);
+  assert.deepEqual(waitingIn(one.planned), { 120: NOT_TRANSFERRED.RESTRAINT_NEW_BLOCK_NEXT_ROUND, 1500: NOT_TRANSFERRED.RESTRAINT_NEW_BLOCK_NEXT_ROUND });
+  const six = await planNewBlocks(p.context, p.report, { families: R });
+  assert.deepEqual([six.staged.blocks.map((b) => b.node + '@' + b.pointer), waitingIn(six.planned)],
+    [['1500@193'], { 120: NOT_TRANSFERRED.RESTRAINT_NEW_BLOCK_NEXT_ROUND }]);
+});
+
 test('proof: E2\'s changes must give exactly the copy, the new restraints must sit in their new blocks, both validators must pass', async () => {
   const p = await prepared('efe', 'efs');
   const { context, planned, staged } = await planNewBlocks(p.context, p.report, { families: R });
@@ -237,9 +304,23 @@ test('proof: E2\'s changes must give exactly the copy, the new restraints must s
   const elsewhere = await prove({ planned: { ...planned, newBlocks: planned.newBlocks.map((b) => ({ ...b, pointer: 194 })) } });
   assert.deepEqual(failed(elsewhere), ['reread']);
   assert.match(checkText(elsewhere, 'reread'), /node 240 not in block 194, new block pointers 193$/);
-  // The new-block validator failed.
-  const v = await prove({ staged: { ...staged, validation: { status: 'FAIL', failures: ['x'] } } });
-  assert.deepEqual(failed(v), ['validators']);
+  // (review round 1, N2) The proof runs E2's validator again on the copy: a carried status is not taken.
+  assert.deepEqual(failed(await prove({ staged: { ...staged, validation: { status: 'FAIL', failures: ['x'] } } })), []);
+  // A copy whose sha is not E2's.
+  const otherSha = await prove({ staged: { ...staged, append: { ...staged.append, sha256: 'a'.repeat(64) } } });
+  assert.deepEqual(failed(otherSha), ['validators']);
+  assert.match(checkText(otherSha, 'validators'), /new-block validator \(run again on the copy\): FAIL, copy sha not as audited$/);
+  // A stray byte put into the copy, the new file and the audit (labelled as E2's CONTROL change, the copy's sha forged too):
+  // E2's own validator, run again, and the count of E2's changes both refuse it.
+  const tt = latin1(p.tb), at = tt.indexOf('Source: AVEVA PSI') + 'Source: AVEVA PS'.length;
+  const poke = (b) => { const c = b.slice(); c[at] = 'X'.charCodeAt(0); return c; };
+  const copy2 = poke(staged.bytes), out2 = poke(written.bytes), copySha = sha(copy2), outSha = sha(out2);
+  const stray = { ...e2[0], byteStart: at, byteEnd: at + 1, before: 'I', after: 'X' };
+  const forged = await prove({ staged: { ...staged, bytes: copy2, append: { ...staged.append, sha256: copySha } },
+    written: { ...written, bytes: out2, sha256: outSha, audit: { ...written.audit, output: { ...written.audit.output, sha256: outSha },
+      newBlocks: { ...written.audit.newBlocks, copySha256: copySha }, changes: [stray, ...written.audit.changes] } } });
+  assert.deepEqual(failed(forged), ['bytes', 'validators']);
+  assert.match(checkText(forged, 'validators'), /new-block validator \(run again on the copy\): FAIL$/);
   // The slots are written into the copy only.
   await assert.rejects(writeTransfer(context, planned, p.tb, {}, staged), /CIIFR_M4C_STAGED_COPY_REQUIRED/);
 });

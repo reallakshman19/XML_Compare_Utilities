@@ -42,6 +42,8 @@ export const REASON_TEXT = Object.freeze({
   RESTRAINT_BLOCK_APPEND_RESTRANT_SECTION_INVALID: 'TARGET\'s restraint section is not in whole 24-row blocks, so no block is added',
   RESTRAINT_BLOCK_APPEND_CONTROL_COUNT_MISMATCH: 'TARGET\'s restraint block count (CONTROL) does not match its restraint section, '
     + 'so no block is added',
+  RESTRAINT_BLOCK_APPEND_CONTROL_COUNT_NOT_RIGHT_JUSTIFIED: 'TARGET\'s restraint block count (CONTROL) is not written in its '
+    + 'field the way CAESAR II writes it (right-justified), so it is not changed and no block is added',
   RESTRAINT_BLOCK_APPEND_EMPTY_SLOT_TEMPLATE_REQUIRED: 'TARGET has no empty restraint slot to copy a new block from',
   RESTRAINT_BLOCK_APPEND_POINTER_OVERFLOW: 'the new restraint block number would not fit its field',
   RESTRAINT_BLOCK_APPEND_NODE_INVALID: 'no TARGET element ends at this node',
