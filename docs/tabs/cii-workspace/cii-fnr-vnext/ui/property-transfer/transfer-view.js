@@ -28,7 +28,12 @@ export const REASON_TEXT = Object.freeze({
   RESTRAINT_SLOT_CLEAR_TARGET_RECORD_AMBIGUOUS: 'which TARGET restraint to remove is not clear',
   RESTRAINT_SLOT_CLEAR_TARGET_RECORD_NOT_QUALIFIED: 'the TARGET restraint cannot be removed (it has a TAG or GUID, or the '
     + 'others do not pair)',
-  RESTRAINT_SLOT_CLEAR_METADATA_OR_CUSTODY_INVALID: 'the TARGET restraint has a TAG or GUID, so it is not removed',
+  RESTRAINT_SLOT_CLEAR_METADATA_OR_CUSTODY_INVALID: 'the TARGET restraint has a TAG or GUID, or is not in this node\'s own '
+    + 'restraint block, so it is not removed',
+  // M4a review round 1 (S1, S2)
+  RESTRAINT_FREE_SLOT_TAKEN_IN_THIS_TRANSFER: 'another restraint added in this transfer takes the same free slot of this '
+    + 'block: write, compare the new file again, then add this one',
+  RESTRAINT_RECORD_NOT_IN_NODE_BLOCK: 'TARGET keeps this restraint in another element\'s block, so it is not removed',
   RESTRAINT_EMPTY_SLOT_NUMERIC_TEMPLATE_REQUIRED: 'no empty restraint slot to copy the empty values from',
   RESTRAINT_CONNECTING_NODE_CORRESPONDENCE_REQUIRED: 'its connecting node has no pair in the map',
   RESTRAINT_SLOT_MUTATION_EXACTLY_ONE_CARDINALITY_STEP_REQUIRED: 'more than one restraint is added or removed at this node',
@@ -45,7 +50,13 @@ export const REASON_TEXT = Object.freeze({
   RECORD_TARGET_NUMBERS_TOUCH: 'in TARGET this number touches the one before it (as CAESAR writes some v14 rows); a space would '
     + 'change how the CII Workspace reads the record (note 13.8)',
 });
-export const reasonText = (code) => (code ? String(code).split(', ').map((c) => REASON_TEXT[c] || c).join('; ') : '');
+// A refused removal reads as a removal, not as an add that needs a new block (M4a review round 1, N1).
+export const REMOVAL_REASON_TEXT = Object.freeze({
+  RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET\'s restraint here is not in one single block the engine '
+    + 'can clear, so it is not removed',
+});
+export const reasonText = (code, slot = null) => (code ? String(code).split(', ')
+  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || REASON_TEXT[c] || c).join('; ') : '');
 
 /** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. reportApi: mountCiifrReport's result. */
 /** A writer refusal in words (review round 1, N13): a value the writer cannot print exactly is named; the code is kept. */
@@ -271,7 +282,7 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     body.replaceChildren();
     for (const x of notRows.slice(0, LIST_LIMIT)) {
       const tr = document.createElement('tr');
-      for (const v of [x.sourceKey, x.targetKey, x.family, x.property, x.sourceValue, x.targetValue, reasonText(x.reason)]) cell(tr, v);
+      for (const v of [x.sourceKey, x.targetKey, x.family, x.property, x.sourceValue, x.targetValue, reasonText(x.reason, x.slot)]) cell(tr, v);
       body.append(tr);
     }
   }
