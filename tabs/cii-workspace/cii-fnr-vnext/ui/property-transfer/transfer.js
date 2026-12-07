@@ -5,7 +5,10 @@
  * to remove) a restraint only TARGET has is cleared, by the same chain's Writer 1B (M4a, rule
  * CII_WRITER_1B_EXISTING_BLOCK_FIXED_SLOT: the file keeps its length; no block is added or removed). When TARGET has no
  * restraint block at the node, the engine's Writer 2 rule CII_WRITER_2_RESTRAINT_BLOCK_APPEND (change E2) first appends an
- * empty block for it, as CAESAR II does, and the same Writer 1B adds the restraint into it (M4c, planNewBlocks).
+ * empty block for it, as CAESAR II does, and the same Writer 1B adds the restraint into it (M4c, planNewBlocks). When the
+ * removals empty a whole block, the engine's own Writer 2 delete (CII_WRITER_2_RESTRAINT_BLOCK_DELETE_COMPACTION_PLAN, as it
+ * is: no engine change) first takes that block out of a copy of TARGET, renumbers the later blocks and lowers CONTROL, so no
+ * empty block is left, as in every file CAESAR II writes (M4b, planBlockDeletes; then M4c on that copy, then the values).
  * SOURCE and TARGET bytes are never modified. Pure (no DOM): runs in transfer-worker.js or on the page.
  *
  * Chain (survey D:/t/m3a-measure/SURVEY.md §1-2; engine unchanged):
@@ -36,6 +39,9 @@ import { buildCiiWriter2RestraintBlockAppendPlan, CII_WRITER_2_RESTRAINT_BLOCK_A
 import { applyCiiWriter2RestraintBlockAppend } from '../../../cii-workspace-writer2-restraint-block-append-write.js';
 import { validateCiiWriter2RestraintBlockAppend } from '../../../cii-workspace-writer2-restraint-block-append-validation.js';
 import { intakeCiiWorkspaceDocument } from '../../../cii-workspace-intake.js';
+import { buildCiiWriter2RestraintDeleteCompactionPlan, CII_WRITER_2_RESTRAINT_DELETE_COMPACTION_POLICY } from '../../../cii-workspace-writer2-restraint-delete-compaction-plan.js';
+import { applyCiiWriter2RestraintDeleteCompaction } from '../../../cii-workspace-writer2-restraint-delete-write.js';
+import { validateCiiWriter2RestraintDeleteCompaction } from '../../../cii-workspace-writer2-restraint-delete-validation.js';
 
 // The families M3a can write (note §7.2, existing fields) and the row keys live in report-text.js (loaded on the page too).
 export { transferRowKeys, TRANSFER_FAMILIES };
@@ -59,6 +65,11 @@ export const NOT_TRANSFERRED = Object.freeze({
   // The engine's own E2 refusals (RESTRAINT_BLOCK_APPEND_...) keep their codes.
   RESTRAINT_NEW_BLOCK_NEXT_ROUND: 'RESTRAINT_NEW_BLOCK_NEXT_ROUND',
   RESTRAINT_NEW_BLOCK_NOT_PLANNED: 'RESTRAINT_NEW_BLOCK_NOT_PLANNED',
+  // M4b: why a removal that empties its block still only clears its slot (the block stays): an add of this transfer goes
+  // into that block; or the removal could not be confirmed on a copy of TARGET (the map, the validator or the re-plan
+  // disagreed). The engine's own Writer 2 delete refusals (WRITER_2_RESTRAINT_...) keep their codes.
+  RESTRAINT_BLOCK_KEPT_FOR_ADD: 'RESTRAINT_BLOCK_KEPT_FOR_ADD',
+  RESTRAINT_BLOCK_DELETE_NOT_PLANNED: 'RESTRAINT_BLOCK_DELETE_NOT_PLANNED',
   STRUCTURAL_M4: 'STRUCTURAL_M4',                           // presence rows and structural operations (new/removed records)
   HELD_PAIRING: 'HELD_PAIRING',                             // the report held the row (§6.1, §6.2.3)
   NOT_MAPPED: 'NOT_MAPPED',
@@ -82,6 +93,13 @@ const SLOT_MODE = Object.freeze({ CREATE: 'CREATE', DELETE: 'CLEAR' });
 export const NO_SINGLE_BLOCK = 'RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED';
 export const NEW_BLOCK_RULE = CII_WRITER_2_RESTRAINT_BLOCK_APPEND_POLICY;
 const NEW_BLOCK_FIELDS = Object.freeze(['CONTROL_RESTRAINT_BLOCK_COUNT', 'ELEMENT_RESTRAINT_POINTER', 'RESTRAINT_BLOCKS_APPENDED']);
+/** M4b: the engine rule that takes whole restraint blocks out (Writer 2 delete, used as it is), and the audit's names for its
+ * changes: the CONTROL count, each element pointer it moves (an emptied block's owner to 0, a later block's down), and each
+ * block it takes out (24 rows). A removal done this way carries `blockDeleted`; its operation id gets BLOCK_DELETE_ID first
+ * (it is an operation of the plan made on TARGET, not of the plan made on the copy). */
+export const BLOCK_DELETE_RULE = CII_WRITER_2_RESTRAINT_DELETE_COMPACTION_POLICY;
+const BLOCK_DELETE_FIELDS = Object.freeze(['CONTROL_RESTRAINT_BLOCK_COUNT', 'ELEMENT_RESTRAINT_POINTER', 'RESTRAINT_BLOCK_REMOVED']);
+export const BLOCK_DELETE_ID = 'block-delete:';
 // The engine words that refusal with its policy's code too (no slot authority for a blocked slot plan).
 const SLOT_AUTHORITY_REQUIRED = 'RESTRAINT_SLOT_MUTATION_AUTHORITY_REQUIRED';
 export const noSingleBlock = (reason) => {
@@ -256,12 +274,14 @@ export function planTransfer(context, report, picks = {}) {
  * and every row the first plan wrote is still written; otherwise the copy is made again without it (at most 6 rounds). On the
  * copy, the other adds the first plan could not write stay unwritten (review round 1, S1); an engine refusal on the copy path
  * lists the adds, it never stops the transfer (S2). picks.newBlockRounds (1-6, default 6) is for tests.
- * input: as planTransfer, plus progress. output: { context, report, planned, staged }: the copy's context, report and plan
+ * input: as planTransfer, plus progress and (M4b) first, the plan already made on `context`. output: { context, report, planned,
+ * staged }: the copy's context, report and plan
  * (or the first ones when no block is added); staged: null or { append (E2 writer result), validation (E2 validator),
  * bytes (the copy), target: { name, sha256 } (TARGET's), blocks }. Each add that gets no block says why (its row's reason).
  */
-export async function planNewBlocks(context, report, picks = {}, progress = () => {}) {
-  const planned0 = planTransfer(context, report, picks);
+export async function planNewBlocks(context, report, picks = {}, progress = () => {}, first = null) {
+  // M4b: on the copy without the emptied blocks, the plan already made there (`first`) is the first plan.
+  const planned0 = first || planTransfer(context, report, picks);
   const asked = new Set(planned0.rows.filter((r) => r.slot === 'CREATE' && r.state === 'NOT_TRANSFERRED' && noSingleBlock(r.reason))
     .map((r) => nodeOfRow(r.row)));
   if (!asked.size || picks.newBlocks === false) return { context, report, planned: planned0, staged: null };
@@ -340,6 +360,207 @@ function nameRefusals(planned, why) {
   }
 }
 
+// M4b: where each 24-row restraint block of `text` starts (index p - 1 for block p; index blockCount: the section's end), or
+// null when the section is not exactly `blockCount` whole blocks under one RESTRANT marker.
+function restraintBlockStarts(text, blockCount) {
+  const at = text.indexOf('\n#$ RESTRANT');
+  if (at < 0 || text.indexOf('\n#$ RESTRANT', at + 1) >= 0 || !Number.isSafeInteger(blockCount)) return null;
+  let pos = text.indexOf('\n', at + 1) + 1;
+  const starts = [];
+  while (pos > 0 && pos < text.length && !text.startsWith('#$', pos)) {
+    starts.push(pos);
+    const nl = text.indexOf('\n', pos);
+    pos = nl < 0 ? text.length : nl + 1;
+  }
+  if (pos <= 0 || starts.length !== blockCount * 24) return null;
+  starts.push(pos);
+  return Array.from({ length: blockCount + 1 }, (_, i) => starts[i * 24]);
+}
+// The audit's changes of one stage applied to the bytes that stage read (`text`): the new text, or null when two changes
+// overlap or a change's `before` is not what `text` holds there.
+function replayChanges(text, changes) {
+  let out = '', cursor = 0;
+  for (const c of [...changes].sort((a, b) => a.byteStart - b.byteStart || a.byteEnd - b.byteEnd)) {
+    if (c.byteStart < cursor || text.slice(c.byteStart, c.byteEnd) !== c.before) return null;
+    out += text.slice(cursor, c.byteStart) + c.after; cursor = c.byteEnd;
+  }
+  return out + text.slice(cursor);
+}
+
+/**
+ * M4b: the plan without the restraint blocks the removals empty. With "remove restraints only TARGET has" ticked, a removal is
+ * a Writer 1B slot CLEAR (M4a), which leaves its 24-row block in place. When the removals of this transfer clear every
+ * occupied slot of a block, and no add of this transfer goes into it, the engine's own Writer 2 delete (used as it is) takes
+ * the block out of a copy of TARGET instead: later blocks move up, an element pointer goes down by one for each block taken
+ * out before it, the emptied block's element points at 0, and CONTROL goes down. The copy is mapped (the same node pairs),
+ * compared and planned again, and the removals done are carried into that plan (carryBlockDeletes). A block taken out can let
+ * another removal through (its node no longer touches two blocks); when that one empties its block too, the same is done again
+ * on the copy (at most 6 rounds). A round is kept only when the engine plans exactly its blocks, its validator passes on the
+ * copy, the audit's changes (all rounds, at TARGET's byte offsets) give the copy byte for byte, every row the plan before wrote
+ * is written again, and the rows still different are those before less the removals done; otherwise that round's removals
+ * stay slot CLEARs and say why (`kept`). picks.blockDelete === false keeps M4a (tests).
+ * input: as planTransfer, plus progress. output: { context, report, planned, deleted, kept }: the last copy's context, report
+ * and plan, or the first ones (deleted null); kept: Map(row key -> why the block stays). deleted: { rounds: [{ scope, write
+ * (the engine's result), validation, bytes, sha256, pointers (its blocks, in the numbers of the file it read) }], bytes,
+ * sha256, document (the last copy's), target (TARGET's name and sha256), blocks: [{ pointer (TARGET's number), nodes, element,
+ * round }], rows (the removal rows carried), changes (the audit's: every round, at TARGET's byte offsets) }.
+ */
+export async function planBlockDeletes(context, report, picks = {}, progress = () => {}) {
+  const planned0 = planTransfer(context, report, picks);
+  const kept = new Map();
+  const none = { context, report, planned: planned0, deleted: null, kept };
+  if (picks.removeTargetOnly !== true || picks.blockDelete === false) return none;
+  const original = latin1Text(context.target.bytes);
+  let at = { context, report, planned: planned0 }, fields = new Map(), cut = [];
+  const rounds = [], rows = [], blocks = [], cutSpans = [], cutPointers = [];
+  for (let k = 1; k <= 6; k += 1) {
+    const r = await blockDeleteRound(at, picks, k, kept, progress);
+    if (!r) break;
+    // Into TARGET's numbers: CONTROL and the element pointers lie before RESTRANT, so their offsets do not move; a block's
+    // offset (and its number) grows by what the rounds before took out ahead of it.
+    const toTarget = (x) => { let t = x; for (const s of cutSpans) if (s.start <= t) t += s.length; return t; };
+    const toTargetPointer = (p) => { let t = p; for (const d of cutPointers) if (d <= t) t += 1; return t; };
+    const fields1 = new Map(fields);
+    for (const c of r.changes.filter((x) => x.field !== BLOCK_DELETE_FIELDS[2])) {
+      const prev = fields1.get(c.byteStart);
+      fields1.set(c.byteStart, prev ? { ...prev, after: c.after, operations: [...new Set([...prev.operations, ...c.operations])],
+        rows: [...new Set([...prev.rows, ...c.rows])] } : c);
+    }
+    const cutNow = r.changes.filter((x) => x.field === BLOCK_DELETE_FIELDS[2])
+      .map((c) => ({ ...c, byteStart: toTarget(c.byteStart), byteEnd: toTarget(c.byteStart) + c.byteEnd - c.byteStart }));
+    const changes = [...[...fields1.values()].filter((c) => c.before !== c.after), ...cut, ...cutNow];
+    if (replayChanges(original, changes) !== r.round.write.byteString) {
+      for (const x of r.rows) kept.set(x.key, NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NOT_PLANNED);
+      break;
+    }
+    rows.push(...r.rows.map((x) => ({ ...x, blockDeleted: { ...x.blockDeleted, pointer: toTargetPointer(x.blockDeleted.pointer), round: k } })));
+    blocks.push(...r.blocks.map((b) => ({ ...b, pointer: toTargetPointer(b.pointer), round: k })));
+    cutPointers.push(...r.blocks.map((b) => toTargetPointer(b.pointer)));
+    cutPointers.sort((a, b) => a - b);
+    cutSpans.push(...cutNow.map((c) => ({ start: c.byteStart, length: c.byteEnd - c.byteStart })));
+    cutSpans.sort((a, b) => a.start - b.start);
+    fields = fields1; cut = [...cut, ...cutNow]; rounds.push(r.round);
+    at = { context: r.context, report: r.report, planned: r.planned };
+  }
+  if (!rounds.length) return none;
+  const last = rounds[rounds.length - 1];
+  const changes = [...[...fields.values()].filter((c) => c.before !== c.after), ...cut].sort((a, b) => a.byteStart - b.byteStart);
+  return { ...at, kept, deleted: { rounds, bytes: last.bytes, sha256: last.sha256, document: at.context.targetDocument,
+    target: { name: context.map.target.name, sha256: context.map.target.sha256 }, blocks, rows, changes } };
+}
+
+// M4b: one round of planBlockDeletes on `at` (TARGET, or the copy of the round before): null when no block is emptied (or the
+// round is not kept: `kept` then says why for its removals), else the new copy's context, report and plan, the round, its
+// removal rows (with `blockDeleted`), its blocks, and its audit changes (at the byte offsets of the file the round read).
+async function blockDeleteRound({ context, report, planned: planned0 }, picks, k, kept, progress) {
+  const opById = new Map(planned0.plan.operations.map((o) => [o.operationId, o]));
+  const planOf = (r) => slotPlanOf(opById.get(r.operationId));
+  const pointerOf = (r) => Number(planOf(r)?.pointer);
+  const removals = planned0.rows.filter((r) => r.slot === 'DELETE' && r.state === 'WRITE');
+  if (!removals.length) return null;
+  // The occupied slots, block by block. A block an add of this transfer goes into stays (it is not left empty).
+  const occupied = new Map();
+  for (const recs of Object.values(context.targetDocument?.auxiliaryEvidence?.restraints?.byNode || {})) {
+    for (const rec of recs) {
+      const p = Number(rec.pointer);
+      if (!occupied.has(p)) occupied.set(p, new Set());
+      occupied.get(p).add(Number(rec.slot));
+    }
+  }
+  const addInto = new Set(planned0.rows.filter((r) => r.slot === 'CREATE' && r.state === 'WRITE').map(pointerOf));
+  const byPointer = new Map();
+  for (const r of removals) { const p = pointerOf(r); if (!byPointer.has(p)) byPointer.set(p, []); byPointer.get(p).push(r); }
+  const whole = [];
+  for (const [p, rs] of byPointer) {
+    const cleared = new Set(rs.map((r) => Number(planOf(r)?.slot)));
+    if (![...(occupied.get(p) || [])].every((s) => cleared.has(s))) continue; // other restraints stay in it: a CLEAR (M4a)
+    if (addInto.has(p)) { for (const r of rs) kept.set(r.key, NOT_TRANSFERRED.RESTRAINT_BLOCK_KEPT_FOR_ADD); continue; }
+    whole.push(p);
+  }
+  if (!whole.length) return null;
+  whole.sort((a, b) => a - b);
+  const keep = (why) => { for (const p of whole) for (const r of byPointer.get(p)) kept.set(r.key, why); return null; };
+  const NOT_PLANNED = NOT_TRANSFERRED.RESTRAINT_BLOCK_DELETE_NOT_PLANNED;
+  try {
+    progress('taking out the emptied restraint blocks');
+    const apply = new Map(whole.flatMap((p) => byPointer.get(p).map((r) => [r.operationId, 'APPLY'])));
+    const scope = applyCiiTransferScope(planned0.plan, createCiiTransferScopeSelection(planned0.plan, apply));
+    const plan = buildCiiWriter2RestraintDeleteCompactionPlan({ targetDocument: context.targetDocument, transferPlan: scope });
+    if (!plan.ready) return keep(String(plan.blockers[0] || NOT_PLANNED).split(':')[0]);
+    if (JSON.stringify([...plan.deletedPointers]) !== JSON.stringify(whole)) return keep(NOT_PLANNED);
+    const ownerOf = new Map(plan.pointerChanges.filter((c) => Number(c.newPointer) === 0).map((c) => [Number(c.oldPointer), c.from + '-' + c.to]));
+    if (!whole.every((p) => ownerOf.has(p))) return keep(NOT_PLANNED);
+    const write = applyCiiWriter2RestraintDeleteCompaction({ targetDocument: context.targetDocument, transferPlan: scope });
+    // The audit names each change on its own: CONTROL, each element pointer moved, each block taken out (not the engine's one
+    // rewrite of the whole section); applied to the file the round read they must give the engine's copy byte for byte.
+    const original = latin1Text(context.target.bytes), starts = restraintBlockStarts(original, plan.blockCountBefore);
+    if (!starts) return keep(NOT_PLANNED);
+    const carried = whole.flatMap((p) => byPointer.get(p));
+    const idOf = (r) => BLOCK_DELETE_ID + k + ':' + r.operationId;
+    const owned = (pointers) => {
+      const rs = carried.filter((r) => pointers.includes(pointerOf(r)));
+      return { operations: [...new Set(rs.map(idOf))], rows: rs.map((r) => r.key) };
+    };
+    const changes = [];
+    const stageChange = (byteStart, byteEnd, before, after, section, field, pointers) => changes.push({ stage: 'restraint blocks removed',
+      byteStart, byteEnd, before, after, section, field, ...owned(pointers), rule: BLOCK_DELETE_RULE });
+    for (const m of write.mutations) {
+      if (m.kind === 'CONTROL_RESTRAINT_BLOCK_COUNT') stageChange(m.byteStart, m.byteEnd, m.beforeField, m.afterField, 'CONTROL', BLOCK_DELETE_FIELDS[0], whole);
+      else if (m.kind === 'ELEMENT_RESTRAINT_POINTER') {
+        stageChange(m.byteStart, m.byteEnd, m.beforeField, m.afterField, 'ELEMENTS', BLOCK_DELETE_FIELDS[1],
+          Number(m.newPointer) === 0 ? [Number(m.oldPointer)] : whole.filter((p) => p < Number(m.oldPointer)));
+      } else if (m.kind !== 'RESTRAINT_SECTION_PAYLOAD') return keep(NOT_PLANNED);
+    }
+    for (const p of whole) stageChange(starts[p - 1], starts[p], original.slice(starts[p - 1], starts[p]), '', 'RESTRANT', BLOCK_DELETE_FIELDS[2], [p]);
+    if (replayChanges(original, changes) !== write.byteString) return keep(NOT_PLANNED);
+    const bytes = Uint8Array.from(write.byteString, (c) => c.charCodeAt(0) & 0xff);
+    const sha256 = await sha256Hex(bytes), name = context.target.name;
+    const T1 = readCiiForMap({ text: write.byteString, name, sha256, side: 'TARGET' });
+    const reloaded = loadNodeMap({ ...context.map, target: { ...context.map.target, sha256 } }, context.sourceDoc, T1, { createdAt: context.map.createdAt });
+    if (reloaded.changed.length) return keep(NOT_PLANNED);
+    progress('comparing again without the emptied restraint blocks');
+    const context1 = await buildCompareContext({ map: reloaded.map, source: { bytes: context.source.bytes, name: context.source.name,
+      doc: context.sourceDoc, document: context.sourceDocument, graph: context.sourceGraph }, target: { bytes, name, doc: T1 } });
+    const validation = validateCiiWriter2RestraintDeleteCompaction({ before: context.targetDocument, after: context1.targetDocument,
+      transferPlan: scope, writerResult: write });
+    if (validation.status !== 'PASS') return keep(NOT_PLANNED);
+    const report1 = await buildCompareReport({ map: reloaded.map, source: context1.source, target: context1.target },
+      { context: context1, createdAt: report.createdAt });
+    const planned1 = planTransfer(context1, report1, picks);
+    // Nothing else moves: each row the plan before wrote is written again, and the rows still different are those before less
+    // the removals done (which the copy no longer has).
+    const carriedKeys = new Set(carried.map((r) => r.key));
+    const state1 = new Map(planned1.rows.map((r) => [r.key, r.state]));
+    const lost = planned0.rows.filter((r) => r.state === 'WRITE' && !carriedKeys.has(r.key) && state1.get(r.key) !== 'WRITE');
+    const differ = (rows) => JSON.stringify(rows.filter((r) => r.state !== 'SAME' && !carriedKeys.has(r.key)).map((r) => r.key).sort());
+    if (lost.length || differ(planned0.rows) !== differ(planned1.rows) || planned1.rows.some((r) => carriedKeys.has(r.key))
+      || (planned1.operations.length && planned1.scoped.status === 'BLOCKED')) return keep(NOT_PLANNED);
+    const rows = carried.map((r) => ({ key: r.key, row: r.row, state: 'WRITE', reason: null, operationId: idOf(r), slot: 'DELETE',
+      blockDeleted: { pointer: pointerOf(r), node: String(planOf(r)?.targetNode), slot: Number(planOf(r)?.slot), element: ownerOf.get(pointerOf(r)) } }));
+    const blocks = whole.map((p) => ({ pointer: p, nodes: [...new Set(byPointer.get(p).map((r) => String(planOf(r)?.targetNode)))], element: ownerOf.get(p) }));
+    return { context: context1, report: report1, planned: planned1, rows, blocks, changes,
+      round: { scope, write, validation: validation.status, bytes, sha256, pointers: whole } };
+  } catch {
+    return keep(NOT_PLANNED);
+  }
+}
+
+/** M4b: the removals the block delete did, carried into the plan the transfer writes (made on the copy), with their counts;
+ * a removal whose block stays says why (`blockKept`). Changes `planned` in place and returns it. */
+export function carryBlockDeletes(planned, { deleted = null, kept = new Map() } = {}) {
+  for (const r of planned.rows) if (r.slot === 'DELETE' && r.state === 'WRITE' && kept.has(r.key)) r.blockKept = kept.get(r.key);
+  if (!deleted) return planned;
+  planned.rows.push(...deleted.rows.map((r) => ({ ...r, blockDeleted: { ...r.blockDeleted } })));
+  const operations = [...new Set(deleted.rows.map((r) => r.operationId))];
+  planned.structure = { ...planned.structure, removed: (planned.structure?.removed || 0) + operations.length };
+  planned.choices = { ...planned.choices, ticked: (planned.choices?.ticked || 0) + deleted.rows.length,
+    restraintsRemoved: (planned.choices?.restraintsRemoved || 0) + operations.length, blocksRemoved: deleted.blocks.length };
+  planned.blockDeletes = { rule: BLOCK_DELETE_RULE, blocks: deleted.blocks, operations };
+  // The blocks taken out are a write of their own, with or without other rows.
+  if (!planned.operations.length && !planned.rows.some((r) => r.state === 'WRITE' && r.record)) Object.assign(planned, { writable: true, blockers: [] });
+  return planned;
+}
+
 /** The new file's name (§7.3): <TARGET name>_from_<SOURCE name>.cii */
 export function transferFileName(sourceName, targetName) {
   const stem = (name) => String(name || 'file').replace(/\.[^.]*$/, '');
@@ -351,10 +572,12 @@ export function transferFileName(sourceName, targetName) {
  * sha is not the planned one (CII_WRITER_1C_STALE_TARGET_HASH).
  * output: { bytes (Uint8Array), fileName, sha256, audit (CIIFR.TransferAudit.v1), applied (the writer's result) }.
  */
-export async function writeTransfer(context, planned, targetBytes, names = {}, staged = null) {
+export async function writeTransfer(context, planned, targetBytes, names = {}, staged = null, deleted = null) {
   if (!planned?.writable) refuse('CIIFR_TRANSFER_NOTHING_TO_WRITE');
   // M4c: with new blocks, `context`, `planned` and `targetBytes` are the copy's (planNewBlocks); the audit names TARGET.
   if (staged && (!planned.operations.length || !sameBytes(targetBytes, staged.bytes))) refuse('CIIFR_M4C_STAGED_COPY_REQUIRED');
+  // M4b: with emptied blocks taken out, they are the copy's too (planBlockDeletes; then M4c's copy of it, if any).
+  if (deleted && ((!staged && !sameBytes(targetBytes, deleted.bytes)) || !planned.blockDeletes?.blocks?.length)) refuse('CIIFR_M4B_STAGED_COPY_REQUIRED');
   let bytes, applied = null;
   if (planned.operations.length) {
     const preview = { writerVersion: '1C', targetDocument: context.targetDocument, transferPlan: planned.scoped, correspondence: context.correspondence };
@@ -372,8 +595,11 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
   const operationRows = new Map();
   for (const r of planned.rows) if (r.state === 'WRITE') operationRows.set(r.operationId, [...(operationRows.get(r.operationId) || []), r.key]);
   const ruleOf = new Map(planned.plan.operations.map((op) => [op.operationId, op.policyAuthority]));
-  const target = staged ? staged.target : context.map.target;
-  // M4c: E2's changes come first, at TARGET's byte offsets; each belongs to the rows (and slot operations) of its nodes.
+  const target = deleted ? deleted.target : staged ? staged.target : context.map.target;
+  // Each stage's changes are at the byte offsets of the file that stage read: M4b's (blocks taken out) at TARGET's, then
+  // M4c's (new blocks) at those of TARGET or M4b's copy, then the engine's slot and field changes and the record fields at
+  // those of the last copy.
+  // M4c: E2's changes come before the slot changes; each belongs to the rows (and slot operations) of its nodes.
   const newBlockRows = (nodes) => planned.rows.filter((r) => r.state === 'WRITE' && r.newBlock && nodes.includes(nodeOfRow(r.row)));
   const newBlockChanges = (staged?.append.mutations || []).map((m) => {
     const rs = newBlockRows(m.nodes || []);
@@ -392,7 +618,14 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
     // M4c: the new blocks (E2), the copy they made (the engine's slot changes below are at the copy's byte offsets).
     newBlocks: staged ? { rule: NEW_BLOCK_RULE, blocks: staged.blocks, validation: staged.validation.status,
       copySha256: staged.append.sha256, bytesAdded: staged.bytes.length - staged.append.byteLengthBefore } : null,
-    changes: [...newBlockChanges, ...(applied?.mutations || []).map((m) => ({
+    // M4b: the blocks the removals emptied, taken out by the engine's Writer 2 delete into a copy of TARGET.
+    // (Each round's copy is in `rounds`; the changes below are all rounds' together, at TARGET's byte offsets.)
+    deletedBlocks: deleted ? { rule: BLOCK_DELETE_RULE, blocks: deleted.blocks,
+      rounds: deleted.rounds.map((r) => ({ blocks: r.pointers.length, validation: r.validation, copySha256: r.sha256 })),
+      validation: deleted.rounds.every((r) => r.validation === 'PASS') ? 'PASS' : 'FAIL', copySha256: deleted.sha256,
+      bytesRemoved: deleted.rounds[0].write.byteLengthBefore - deleted.bytes.length,
+      pointersMoved: deleted.changes.filter((c) => c.field === BLOCK_DELETE_FIELDS[1]).length } : null,
+    changes: [...(deleted?.changes || []), ...newBlockChanges, ...(applied?.mutations || []).map((m) => ({
       byteStart: m.absoluteByteStart, byteEnd: m.absoluteByteEnd,
       before: m.beforeField ?? m.claims?.[0]?.beforeField ?? null, after: m.afterField ?? null,
       section: m.section ?? m.claims?.[0]?.section ?? null, field: m.field ?? m.fieldIdentity ?? m.claims?.[0]?.fieldIdentity ?? null,
@@ -436,13 +669,15 @@ const expectedCounts = (document, net) => JSON.stringify(intakeEntries(document)
  * The automatic proof (§7.4). input: { context, report, planned, written, sourceBytes, targetBytes }.
  * output: { ok, checks: [{ id, ok, text }], after (the re-compare report) }.
  */
-export async function proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged = null }) {
+export async function proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged = null, deleted = null }) {
   const checks = [];
   const check = (id, ok, text) => { checks.push({ id, ok: Boolean(ok), text }); return ok; };
   const newBytes = written.bytes;
   // M4c: `context` and `report` are TARGET's (the first compare); with new blocks, the engine's slot changes and the record
   // fields are at the byte offsets of the copy E2 made (staged.bytes), which the byte check proves against TARGET first.
-  const base = staged ? staged.bytes : targetBytes;
+  // M4b: with blocks taken out, E2 read M4b's copy (deleted.bytes), which the byte check proves against TARGET before that.
+  const e2Base = deleted ? deleted.bytes : targetBytes;
+  const base = staged ? staged.bytes : e2Base;
   // (0) custody: SOURCE and TARGET are unchanged.
   check('custody', sameBytes(sourceBytes, context.source.bytes) && sameBytes(targetBytes, context.target.bytes),
     'SOURCE and TARGET unchanged');
@@ -470,9 +705,10 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     // (review round 1, N3) Node by node: each restraint added is one more record at its node, each removed one less, and no
     // other node's restraint records change in number (the net counts alone pass one add plus one wrong clear).
     const moves = new Map(), opById = new Map(planned.plan.operations.map((o) => [o.operationId, o]));
-    for (const [id, slot] of new Map(written_.filter((r) => r.slot).map((r) => [r.operationId, r.slot]))) {
-      const node = String(slotPlanOf(opById.get(id))?.targetNode);
-      moves.set(node, (moves.get(node) || 0) + (slot === 'CREATE' ? 1 : -1));
+    // M4b: a removal done by taking its block out names its node itself (its operation is of the plan made on TARGET).
+    for (const [id, r] of new Map(written_.filter((x) => x.slot).map((x) => [x.operationId, x]))) {
+      const node = r.blockDeleted ? r.blockDeleted.node : String(slotPlanOf(opById.get(id))?.targetNode);
+      moves.set(node, (moves.get(node) || 0) + (r.slot === 'CREATE' ? 1 : -1));
     }
     const at0 = d0?.auxiliaryEvidence?.restraints?.byNode || {}, at1 = d1?.auxiliaryEvidence?.restraints?.byNode || {};
     const count = (at, k) => at[k]?.length || 0;
@@ -482,10 +718,26 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     // M4c: each restraint added with a new block sits in that block, and the elements own exactly the planned blocks.
     const blocks = planned.newBlocks || [];
     const pointersOf = (d) => Object.values(d?.auxiliaryEvidence?.elements || {}).map((e) => Number(e.pointers?.restraint || 0));
-    const newPointers = pointersOf(d1).filter((p) => !pointersOf(d0).includes(p)).sort((a, b) => a - b);
+    // (M4b: the new blocks are new against the copy E2 read, the one without the emptied blocks.)
+    const e2Before = deleted ? deleted.document : d0;
+    const newPointers = pointersOf(d1).filter((p) => !pointersOf(e2Before).includes(p)).sort((a, b) => a - b);
     const blocksWrong = blocks.filter((b) => (at1[b.node] || []).some((rec) => Number(rec.pointer) !== b.pointer))
       .map((b) => 'node ' + b.node + ' not in block ' + b.pointer);
     if (JSON.stringify(newPointers) !== JSON.stringify(blocks.map((b) => b.pointer).sort((a, b) => a - b))) blocksWrong.push('new block pointers ' + (newPointers.join(', ') || 'none'));
+    // M4b: the restraint blocks are TARGET's, less those taken out, plus the new ones.
+    const blockCount = (d) => Number(d?.auxiliaryEvidence?.restraints?.sectionRowCount) / 24;
+    const plannedBlocks = blockCount(d0) - (planned.blockDeletes?.blocks?.length || 0) + blocks.length;
+    if (blockCount(d1) !== plannedBlocks) blocksWrong.push('restraint blocks ' + blockCount(d0) + ' -> ' + blockCount(d1) + ' (planned ' + plannedBlocks + ')');
+    // M4b: every restraint this transfer does not write is exactly as it was (its rows, its slot), node by node and element by
+    // element (an element pointer moved to the wrong block shows here); only its block number may move.
+    const touched = new Set(written_.filter((r) => r.row.family === 'Restraints').map((r) => nodeOfRow(r.row)));
+    const recordsText = (list) => JSON.stringify((list || []).map((rec) => [Number(rec.slot), rec.node, rec.rawRows]).sort((a, b) => a[0] - b[0]));
+    for (const k of Object.keys(at0)) if (!touched.has(k) && recordsText(at0[k]) !== recordsText(at1[k])) blocksWrong.push('node ' + k + ' restraint changed');
+    const elements0 = Object.values(d0?.auxiliaryEvidence?.elements || {}), elements1 = Object.values(d1?.auxiliaryEvidence?.elements || {});
+    elements0.forEach((e, i) => {
+      const e1 = elements1[i], nodes = [...(e.restraintRecords || []), ...(e1?.restraintRecords || [])].map((rec) => String(rec.node));
+      if (!nodes.some((n) => touched.has(n)) && recordsText(e.restraintRecords) !== recordsText(e1?.restraintRecords)) blocksWrong.push('element ' + e.from + '-' + e.to + ' restraints changed');
+    });
     nodesWrong.push(...blocksWrong);
     check('reread', T2.version === context.targetDoc.version && asPlanned && nodesWrong.length === 0,
       'Re-read: v' + T2.version + (T2.version === context.targetDoc.version ? '' : ' (TARGET was v' + context.targetDoc.version + ')')
@@ -523,11 +775,29 @@ export async function proveTransfer({ context, report, planned, written, sourceB
   // (3) bytes: every changed byte inside a span the writer reported. M4c: first, E2's audited changes applied to TARGET give
   // exactly the copy (the only length change; each change one of E2's three kinds, its `before` TARGET's own bytes); the
   // engine's slot changes and record fields are then checked against the copy.
+  // M4b, before that: the block delete's audited changes (every round) applied to TARGET give exactly its last copy (one
+  // CONTROL count, one change per element whose restraint pointer differs between TARGET and that copy, one per block taken
+  // out: no more, no fewer), and the copy's sha is the one the audit names.
+  const isBlockDelete = (c) => c.rule === BLOCK_DELETE_RULE;
+  const del = written.audit.changes.filter(isBlockDelete);
+  let delOk = true, delText = '';
+  if (deleted || del.length) {
+    const out = deleted ? replayChanges(latin1Text(targetBytes), del) : null;
+    const kinds = (k) => del.filter((c) => c.field === k).length, n = planned.blockDeletes?.blocks?.length || 0;
+    const restraintPointers = (d) => Object.values(d?.auxiliaryEvidence?.elements || {}).map((e) => Number(e.pointers?.restraint || 0));
+    const p0 = restraintPointers(context.targetDocument), p1 = deleted ? restraintPointers(deleted.document) : [];
+    const pointers = deleted && p0.length === p1.length ? p0.filter((p, i) => p !== p1[i]).length : -1;
+    delOk = Boolean(deleted) && out !== null && out === latin1Text(deleted.bytes) && n > 0 && kinds(BLOCK_DELETE_FIELDS[0]) === 1
+      && kinds(BLOCK_DELETE_FIELDS[1]) === pointers && kinds(BLOCK_DELETE_FIELDS[2]) === n && del.length === n + pointers + 1
+      && written.audit.deletedBlocks?.copySha256 === deleted.sha256;
+    delText = n + ' restraint block(s) taken out: ' + (targetBytes.length - e2Base.length) + ' bytes removed by ' + del.length
+      + ' audited change(s)' + (delOk ? '' : ', NOT as audited') + '; then ';
+  }
   const isNewBlock = (c) => c.rule === NEW_BLOCK_RULE;
   const e2 = written.audit.changes.filter(isNewBlock).sort((a, b) => a.byteStart - b.byteStart || a.byteEnd - b.byteEnd);
   let e2ok = true, e2text = '';
   if (staged || e2.length) {
-    const t = latin1Text(targetBytes); let out = '', cursor = 0;
+    const t = latin1Text(e2Base); let out = '', cursor = 0;
     for (const c of e2) {
       if (c.byteStart < cursor || t.slice(c.byteStart, c.byteEnd) !== c.before) e2ok = false;
       out += t.slice(cursor, c.byteStart) + c.after; cursor = c.byteEnd;
@@ -538,10 +808,10 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     const kinds = (k) => e2.filter((c) => c.field === k).length, n = planned.newBlocks?.length || 0;
     e2ok = e2ok && n > 0 && kinds(NEW_BLOCK_FIELDS[0]) === 1 && kinds(NEW_BLOCK_FIELDS[1]) === n && kinds(NEW_BLOCK_FIELDS[2]) === 1
       && e2.length === n + 2;
-    e2text = (planned.newBlocks?.length || 0) + ' new restraint block(s): ' + (base.length - targetBytes.length) + ' bytes added by '
+    e2text = (planned.newBlocks?.length || 0) + ' new restraint block(s): ' + (base.length - e2Base.length) + ' bytes added by '
       + e2.length + ' audited change(s)' + (e2ok ? '' : ', NOT as audited') + '; then ';
   }
-  const spans = written.audit.changes.filter((c) => !isNewBlock(c) && Number.isFinite(c.byteStart) && Number.isFinite(c.byteEnd));
+  const spans = written.audit.changes.filter((c) => !isNewBlock(c) && !isBlockDelete(c) && Number.isFinite(c.byteStart) && Number.isFinite(c.byteEnd));
   let changed = 0, outside = 0;
   const lengthSame = newBytes.length === base.length;
   for (let i = 0; i < Math.max(newBytes.length, base.length); i += 1) {
@@ -549,11 +819,12 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     changed += 1;
     if (!spans.some((s) => i >= s.byteStart && i < s.byteEnd)) outside += 1;
   }
-  check('bytes', e2ok && lengthSame && outside === 0 && spans.length + e2.length === written.audit.changes.length,
-    e2text + changed + ' byte(s) changed, ' + outside + ' outside the ' + spans.length + ' audited span(s)' + (lengthSame ? '' : '; length changed'));
+  check('bytes', delOk && e2ok && lengthSame && outside === 0 && spans.length + e2.length + del.length === written.audit.changes.length,
+    delText + e2text + changed + ' byte(s) changed, ' + outside + ' outside the ' + spans.length + ' audited span(s)' + (lengthSame ? '' : '; length changed'));
   // (4) the writer's round-trip validators.
   // (3b) every audited change belongs to a ticked row and to an operation the plan applied (review round 1, N2).
-  const applied = new Set(planned.operations), writeKeys = new Set(written_.map((r) => r.key));
+  // (M4b: a block taken out belongs to the removals carried in, whose operations are of the plan made on TARGET.)
+  const applied = new Set([...planned.operations, ...(planned.blockDeletes?.operations || [])]), writeKeys = new Set(written_.map((r) => r.key));
   // M3b: a record change has no engine operation; it must be the planned change of its one ticked row, at the same bytes,
   // with the planned text: TARGET held `before` there and the new file holds `after` (review round 1, N1).
   const recordOf = new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.record).map((r) => [r.key, r.record]));
@@ -574,23 +845,45 @@ export async function proveTransfer({ context, report, planned, written, sourceB
   // The engine's round-trip validators cover the engine's fields; with record fields only, the engine wrote nothing (M3b).
   // M4c (review round 1, N2): E2's validator is run again here, on the copy's own bytes against TARGET, and the copy's sha is
   // the one E2 and the audit name.
+  // M4b: the engine's block-delete validator is run again too, round by round: each copy read again from its own bytes and
+  // checked against the one before (TARGET first); the last copy's sha is the one the audit names, and the rounds took out the
+  // blocks the plan lists, no more.
+  let delCheck = null;
+  if (deleted) {
+    try {
+      let before = context.targetDocument, ok = deleted.rounds.length > 0, taken = 0;
+      const statuses = [];
+      for (const round of deleted.rounds) {
+        const copy = await intakeCiiWorkspaceDocument(round.bytes.slice(), context.target.name || 'target.cii', { side: 'TARGET' });
+        const v = validateCiiWriter2RestraintDeleteCompaction({ before, after: copy, transferPlan: round.scope, writerResult: round.write });
+        ok = ok && v.status === 'PASS' && copy.contentSha256 === round.sha256
+          && JSON.stringify([...(v.deletedPointers || [])]) === JSON.stringify(round.pointers);
+        statuses.push(v.status); taken += round.pointers.length; before = copy;
+      }
+      const shaOk = before.contentSha256 === deleted.sha256 && written.audit.deletedBlocks?.copySha256 === deleted.sha256;
+      const same = taken === (planned.blockDeletes?.blocks?.length || 0);
+      delCheck = { ok: ok && shaOk && same, text: statuses.join(', ') + (deleted.rounds.length > 1 ? ' (' + deleted.rounds.length + ' rounds)' : '')
+        + (shaOk ? '' : ', copy sha not as audited') + (same ? '' : ', other blocks') };
+    } catch (error) { delCheck = { ok: false, text: 'refused (' + (error.code || error.message || String(error)) + ')' }; }
+  }
+  const delWords = deleted ? '; block-delete validator (run again on the copy): ' + delCheck.text : '';
   let e2check = null;
   if (staged) {
     try {
       const copy = await intakeCiiWorkspaceDocument(staged.bytes, context.target.name || 'target.cii', { side: 'TARGET' });
-      const v = validateCiiWriter2RestraintBlockAppend({ before: context.targetDocument, after: copy, writerResult: staged.append });
+      const v = validateCiiWriter2RestraintBlockAppend({ before: deleted ? deleted.document : context.targetDocument, after: copy, writerResult: staged.append });
       const shaOk = copy.contentSha256 === staged.append.sha256 && written.audit.newBlocks?.copySha256 === staged.append.sha256;
       e2check = { ok: v.status === 'PASS' && shaOk && v.blocks === (planned.newBlocks?.length || 0), text: v.status + (shaOk ? '' : ', copy sha not as audited') };
     } catch (error) { e2check = { ok: false, text: 'refused (' + (error.code || error.message || String(error)) + ')' }; }
   }
   if (planned.operations.length) {
-    check('validators', written.applied?.validation?.status === 'PASS' && (!staged || e2check.ok),
+    check('validators', written.applied?.validation?.status === 'PASS' && (!staged || e2check.ok) && (!deleted || delCheck.ok),
       'Round-trip validators: ' + (written.applied?.validation?.status || 'not run')
-      + (staged ? '; new-block validator (run again on the copy): ' + e2check.text : ''));
+      + (staged ? '; new-block validator (run again on the copy): ' + e2check.text : '') + delWords);
   }
-  else check('validators', !written.applied, written.applied
+  else check('validators', !written.applied && (!deleted || delCheck.ok), (written.applied
     ? 'Round-trip validators: the engine wrote although no engine field was planned'
-    : 'Round-trip validators: not used (no engine field written; record fields are proved by the re-read and re-compare)');
+    : 'Round-trip validators: not used (no engine field written; record fields are proved by the re-read and re-compare)') + delWords);
   return { ok: checks.every((c) => c.ok) && checks.some((c) => c.id === 'recompare'), checks, after: after.report, afterMap: after.map,
     notSame: notSame.map((r) => r.key), newlyDifferent };
 }
@@ -602,9 +895,12 @@ export async function proveTransfer({ context, report, planned, written, sourceB
 export function transferResultRows(planned) {
   // `slot` (M4a: 'CREATE' or 'DELETE') lets the screen word a refused removal as a removal (review round 1, N1).
   // `newBlock` (M4c: { pointer, element, end }) lets the screen say the restraint goes into a new block.
-  const rows = planned.rows.filter((r) => r.state !== 'SAME').map(({ key, row, state, reason, operationId, slot, newBlock }) => ({ key, family: row.family,
+  // `blockDeleted` (M4b: { pointer, node, slot, element }) says the removal took its block out; `blockKept` (a code) why a
+  // removal that empties its block only clears its slot.
+  const rows = planned.rows.filter((r) => r.state !== 'SAME').map(({ key, row, state, reason, operationId, slot, newBlock, blockDeleted, blockKept }) => ({ key, family: row.family,
     property: row.property, sourceKey: row.sourceKey, targetKey: row.targetKey, sourceValue: row.sourceValue, targetValue: row.targetValue,
-    outcome: row.outcome, mapStatus: row.mapStatus, state, reason, operationId, ...(slot ? { slot } : {}), ...(newBlock ? { newBlock } : {}) }));
+    outcome: row.outcome, mapStatus: row.mapStatus, state, reason, operationId, ...(slot ? { slot } : {}), ...(newBlock ? { newBlock } : {}),
+    ...(blockDeleted ? { blockDeleted } : {}), ...(blockKept ? { blockKept } : {}) }));
   if (!planned.writable) {
     for (const r of rows) if (r.state === 'WRITE') Object.assign(r, { state: 'NOT_TRANSFERRED', reason: planned.blockers.join(', ') || 'NOT_WRITTEN' });
   }
@@ -622,15 +918,19 @@ export async function runTransfer(input, picks, options = {}) {
   const context = await buildCompareContext(input, progress);
   const report = await buildCompareReport(input, { context, createdAt: options.createdAt });
   progress('planning the transfer');
-  // M4c: with new restraint blocks, the plan is made on E2's copy of TARGET (planNewBlocks); the proof still starts from TARGET.
-  const { context: writeContext, planned, staged } = await planNewBlocks(context, report, picks, progress);
+  // M4b: the blocks the removals empty are taken out first, into a copy of TARGET (planBlockDeletes). M4c: with new restraint
+  // blocks, the plan is made on E2's copy of that (planNewBlocks). The proof still starts from TARGET.
+  const blockDeletes = await planBlockDeletes(context, report, picks, progress);
+  const { context: writeContext, planned: planned0, staged } = await planNewBlocks(blockDeletes.context, blockDeletes.report, picks,
+    progress, blockDeletes.planned);
+  const planned = carryBlockDeletes(planned0, blockDeletes), deleted = blockDeletes.deleted;
   const rows = transferResultRows(planned);
   if (!planned.writable) return { schema: TRANSFER_RESULT_SCHEMA, rows, written: false, blockers: planned.blockers };
   progress('writing the new TARGET');
-  const written = await writeTransfer(writeContext, planned, staged ? staged.bytes : input.target.bytes,
-    { source: input.source.name, target: input.target.name }, staged);
+  const written = await writeTransfer(writeContext, planned, staged ? staged.bytes : deleted ? deleted.bytes : input.target.bytes,
+    { source: input.source.name, target: input.target.name }, staged, deleted);
   progress('proving the new TARGET');
-  const proof = await proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged });
+  const proof = await proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged, deleted });
   return { schema: TRANSFER_RESULT_SCHEMA, rows, written: true, fileName: written.fileName, bytes: written.bytes, sha256: written.sha256,
     audit: written.audit, proof: { ok: proof.ok, checks: proof.checks, notSame: proof.notSame, newlyDifferent: proof.newlyDifferent },
     // The map of SOURCE and the NEW TARGET (the one the proof loaded), so the map screen accepts it with the new file (N10).

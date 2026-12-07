@@ -58,6 +58,19 @@ export const REASON_TEXT = Object.freeze({
   RESTRAINT_NEW_BLOCK_NEXT_ROUND: 'a new block here would make another restraint of this transfer unclear: write, compare the '
     + 'new file again, then add this one',
   RESTRAINT_NEW_BLOCK_NOT_PLANNED: 'the new restraint block could not be confirmed on a copy of TARGET, so none is added',
+  // M4b: why a removal that empties its restraint block only clears its slot (the engine's Writer 2 delete codes, in words)
+  RESTRAINT_BLOCK_KEPT_FOR_ADD: 'a restraint added in this transfer goes into the same block, so the block stays',
+  RESTRAINT_BLOCK_DELETE_NOT_PLANNED: 'taking the emptied block out could not be confirmed on a copy of TARGET, so it stays, empty',
+  WRITER_2_RESTRAINT_V11_LAYOUT_REQUIRED: 'a restraint block is taken out only in a CII v11 TARGET, so it stays, empty',
+  WRITER_2_RESTRAINT_CONTROL_BLOCK_COUNT_MISMATCH: 'TARGET\'s restraint block count (CONTROL) does not match its restraint '
+    + 'section, so the block stays, empty',
+  WRITER_2_RESTRAINT_SECTION_ROW_COUNT_NOT_MULTIPLE_OF_24: 'TARGET\'s restraint section is not in whole 24-row blocks, so the '
+    + 'block stays, empty',
+  WRITER_2_RESTRAINT_SHARED_POINTER_ALIAS_UNQUALIFIED: 'two TARGET elements point at one restraint block, so no block is taken '
+    + 'out; it stays, empty',
+  WRITER_2_RESTRAINT_DELETE_UNIQUE_OWNER_REQUIRED: 'no single TARGET element owns the block, so it stays, empty',
+  WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE: 'the block has a TAG or GUID, so it stays, empty',
+  WRITER_2_RESTRAINT_BLOCK_STILL_OCCUPIED: 'the block still holds another restraint, so it stays',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
@@ -297,6 +310,18 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       if (blocks.length) {
         lines.push('New restraint block(s): ' + blocks.slice(0, 12).map((b) => 'node ' + b.node + ' on element ' + b.element
           + ' (block ' + b.pointer + ')').join(', ') + (blocks.length > 12 ? ', and ' + (blocks.length - 12) + ' more (in the audit)' : ''));
+      }
+      // M4b: the restraint blocks the removals emptied, taken out (TARGET's block numbers; the later blocks are renumbered),
+      // and each removal whose block stays, with why.
+      const gone = r.audit.deletedBlocks?.blocks || [];
+      if (gone.length) {
+        lines.push('Restraint block(s) taken out (later blocks renumbered): ' + gone.slice(0, 12).map((b) => 'node ' + b.nodes.join(' and ')
+          + ' on element ' + b.element + ' (block ' + b.pointer + ')').join(', ') + (gone.length > 12 ? ', and ' + (gone.length - 12) + ' more (in the audit)' : ''));
+      }
+      const kept = [...new Map(r.rows.filter((x) => x.state === 'WRITE' && x.blockKept).map((x) => [x.targetKey, x.blockKept])).entries()];
+      if (kept.length) {
+        lines.push('Removed by clearing the slot, block kept: ' + kept.slice(0, 12).map(([k, why]) => k + ' (' + reasonText(why) + ')').join(', ')
+          + (kept.length > 12 ? ', and ' + (kept.length - 12) + ' more' : ''));
       }
       for (const c of r.proof.checks) lines.push((c.ok ? '✔ ' : '✘ ') + c.text);
       if (!bytes) lines.push('✘ byte check missing');
