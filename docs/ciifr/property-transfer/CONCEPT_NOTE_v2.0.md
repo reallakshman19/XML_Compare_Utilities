@@ -1,8 +1,8 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 2.9** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 3.0** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is built with this revision.
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -538,6 +538,13 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   changed during a run stops that run and its result is never shown. A report is accepted for a transfer only when it is
   of the same map: the two files, and the map's time, settings and counts (`CIIFR_TRANSFER_REPORT_MISMATCH`).
 - `only in TARGET` rows are never deleted unless the user ticks "remove from TARGET" for that family. That is M4.
+- (Revision 3.0, M4a) Restraints: the restraint presence rows are ticks. A node whose restraint is `only in SOURCE` is
+  offered (ticked) as an add; a node whose restraint is `only in TARGET` is offered only when the user ticks "remove
+  restraints only TARGET has" (off by default, and off again on every new compare; the count is shown on the box). The
+  value rows of that node (code, stiffness, gap, friction, direction) belong to the same change: a restraint is added or
+  removed whole, and unticking any of its rows holds the others (`RESTRAINT_GROUP_UNTICKED`). Without the remove box,
+  those rows are listed `REMOVAL_NOT_CHOSEN`. Every other presence row (bends, rigids, SIF, hangers, ...) is still
+  listed, not written.
 
 ### 7.2 What is written
 - **M3, existing fields:** the TARGET field already exists and only its value changes.
@@ -598,6 +605,34 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     - on a node with no block: a new block with pointer and CONTROL count, gap G8.
   - A restraint removed in SOURCE: Writer 2 delete with compaction.
   - A rigid that exists only in SOURCE: gap G8.
+- (Revision 3.0) **M4a, restraints in existing blocks** (`property-transfer/transfer.js`; engine files unchanged; plan
+  `step7/mct/M4-PLAN.md`, measured on seven public pairs):
+  - the engine's own restraint slot operations through the same Writer 1C chain as M3a: Writer 1B, rule
+    `CII_WRITER_1B_EXISTING_BLOCK_FIXED_SLOT`. `CREATE` copies the SOURCE restraint into a free slot of the one restraint
+    block TARGET has at that node (its connecting node through the map); `DELETE` (mode `CLEAR`) writes the empty-slot
+    values over a TARGET restraint. The file keeps its length; no block, pointer or CONTROL count is added or removed
+    (a cleared slot stays in its block, as an empty slot);
+  - the engine plans a slot operation only where the node's restraint count differs by exactly one; M4a applies it only
+    from the node's presence row (0 to 1 restraint, or 1 to 0). A node with restraints on both sides whose count
+    differs stays held by the report (§6.1);
+  - only the slot operation of the row's own action and mode is applied (`CREATE` for an add, `DELETE`/`CLEAR` for a
+    removal); the engine refuses, with its own codes, a node TARGET has no single restraint block at
+    (`RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED`: a new block is a later step), a block with no free slot,
+    a restraint with a TAG or GUID, a connecting node the map does not pair, and a node where it cannot tell which
+    restraint is new or gone (`..._AMBIGUOUS`);
+  - (review round 1) the engine plans each add on its own and gives it the block's first free slot, so two adds into one
+    block (the two ends of one element) would take the same slot: the first in the report keeps it, the other is listed
+    `RESTRAINT_FREE_SLOT_TAKEN_IN_THIS_TRANSFER` (write, compare the new file again, then add it);
+  - (review round 1) the engine clears the slot number of TARGET's record in the block of the node's own element; when
+    TARGET keeps that record in another element's block, that slot may hold another node's restraint. A removal is
+    applied only when the slot it clears holds the node being removed; otherwise it is listed
+    `RESTRAINT_RECORD_NOT_IN_NODE_BLOCK`;
+  - (M4 plan §4) a value row takes the slot operation only together with its restraint's presence row; the value rows of
+    every other restraint node map only to the node's record pairing (`COPY`); M3a took the node's first restraint
+    operation, which could have been a slot operation (held then, so nothing was written);
+  - measured: of the restraints only in SOURCE, 2 of 11 (EF-05 step10 to source) and 2 of 10 (BM2 step10 to source)
+    fit a free slot; the rest need a new block (M4c, an engine change; Owner's word). Of those only in TARGET, 9 of 11
+    (EF-05 source to step10) and 5 of 10 (BM2 source to step10) can be cleared.
 - **Never written:** node numbers, coordinates and deltas, topology, OD where Writer 1B protects it (reducers), material ids, units, CONTROL options; also any row whose owner is `your pick` (unpicked), `unticked`, `element only`, `split`, `merged`, `ambiguous` or
   `reversed` without the tick, and restraint rows the pairing held (§6.1).
 
@@ -607,7 +642,8 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
 - The new file is named `<TARGET name>_from_<SOURCE name>.cii` and is offered as a download, with:
   - an audit JSON (`CIIFR.TransferAudit.v1`): every changed field with its byte range, before and after, rule and owner;
     (Revision 2.8, review round 1) the rule is the operation's writer authority, and the audit also records the user's
-    choices (families, the tick list, the reversed ticks and the two opt-ins);
+    choices (families, the tick list, the reversed ticks and the two opt-ins); (Revision 3.0) also the remove choice and
+    how many restraints were added and removed;
   - the map file. (Revision 2.8, review round 1) The map offered is the one the proof loaded: SOURCE and the new TARGET,
     so the map screen accepts it with the new file.
 
@@ -633,6 +669,17 @@ engine intake also guards the record sections (it caught a full-width negative v
 engine's reader then drops; see §13.8). When the re-read fails it names the counts that changed ("bendCount 28 -> 29"),
 and each failing line says what failed (review round 1).
 
+(Revision 3.0, M4a) Restraints added or removed: the re-read allows the two restraint counts of the intake
+(`restraintNodeCount`, `restraintRecordCount`) to move by exactly the restraints added less those removed, and nothing
+else to move ("record counts as planned (restraints: 1 added, 0 removed): restraintNodeCount 193 -> 194, ..."); the
+re-compare requires the presence row and every value row of each added restraint to be `same`; the rows of a removed
+restraint leave the compare (no restraint on either side), and the restraint family may be compared less than before by
+exactly those rows, no more; each restraint added brings its one CNode row (compared once its record is paired, §6.1),
+so the allowance is one row less per add (review round 1). The re-read also checks node by node: each restraint added is
+one more record at its node, each removed one less, and no other node changes ("restraints not at the planned nodes:
+node 80 0 -> 0 (planned 1), ..."; review round 1). The byte check is unchanged: the length stays, every changed byte
+lies in an audited slot field of the operation, and the engine's round-trip validator passes.
+
 (Revision 2.8, review round 1) Two more checks: every audited change must belong to a ticked row and to an operation the
 plan applied (`owners`), and every written family must be compared at least as much as before, with the same limits
 (part of the re-compare), so a row cannot pass as "same" by going uncompared. A file whose proof failed is not offered for
@@ -648,6 +695,13 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   nozzles and equipment `NO_WRITER_FAMILY`. A write that cannot be done safely is refused whole:
   `CIIFR_M3B_STALE_TARGET_HASH` (records only; the engine's own check otherwise), `CIIFR_M3B_TARGET_FIELD_CHANGED`,
   `CIIFR_M3B_FIELDS_OVERLAP`, `CIIFR_M3B_ROW_NOT_REREADABLE`.
+- (Revision 3.0, M4a) `REMOVAL_NOT_CHOSEN` (a restraint only TARGET has, and the remove box is off), and the engine's
+  restraint slot codes (`RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED`,
+  `RESTRAINT_TARGET_FREE_SLOT_REQUIRED`, `RESTRAINT_SLOT_CREATE_SOURCE_RECORD_AMBIGUOUS`,
+  `RESTRAINT_SLOT_CLEAR_TARGET_RECORD_AMBIGUOUS`, `RESTRAINT_SLOT_CLEAR_METADATA_OR_CUSTODY_INVALID`,
+  `RESTRAINT_CONNECTING_NODE_CORRESPONDENCE_REQUIRED`, ...), shown in words. `ONLY_IN_TARGET_M4` stays for the other
+  families. (Review round 1) `RESTRAINT_FREE_SLOT_TAKEN_IN_THIS_TRANSFER` and `RESTRAINT_RECORD_NOT_IN_NODE_BLOCK`
+  (§7.2); a refused removal is worded as a removal ("... so it is not removed"), not as an add that needs a new block.
 
 ---
 
@@ -855,6 +909,7 @@ Each step follows the usual cycle:
 | **M3a** | (Revision 2.8) M3 for the engine-written families (process, wall, restraint values, rigid weight, node names, SIF values) | XCU `property-transfer/transfer.js`, `transfer-worker.js`, `transfer-view.js` (new, served copy), `report-view.js` (`onReport`, N4), page section | G4 | **Built 6 Dec**: proof on the demo pair, BM2, RMS-BLOW-1, S1 (v14); CAESAR II check open (§12.6) |
 | **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written, until their fields are named) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers (review round 1: node fields, integer fields, touching rows) |
 | **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
+| **M4a** | (Revision 3.0) Restraints added into, or removed from, the existing restraint blocks of TARGET (engine slot writer, Writer 1B) | XCU `property-transfer/transfer.js`, `report-text.js`, `transfer-view.js` (served copy), page (remove box) | G8 (part) | **Built 6 Dec**: proof on EF-05 source/supports-edits/step10 and BM2 source/step10, both ways; CAESAR II check open (§12.6). Next: M4c new restraint block (engine change E2, Owner's word) |
 
 ---
 
@@ -905,7 +960,9 @@ Each step follows the usual cycle:
   - held rows (your pick, element only, split, merged, reversed without tick) not written and listed;
   - stale TARGET refused;
   - SOURCE and TARGET byte-equal after the run.
-- **M4:** CONTROL counts and pointers re-read; deleting then re-adding gives the original bytes.
+- **M4:** CONTROL counts and pointers re-read; deleting then re-adding gives the original values. (Revision 3.0, review
+  round 1) Not the original bytes in M4a: the slot writer prints in its own format (`1.000000` is written `1.00000`),
+  risk 7.
 
 ### 12.3 Deliberate breaks (each must make a test fail)
 - Rule (b) off.
@@ -969,10 +1026,24 @@ Each step follows the usual cycle:
    M3b compares them and does not write them (review round 1); they can be written once a CAESAR record names which fields
    are node numbers or codes, for example the 3DC benchmarks with such records, if they may be copied into XCU (Owner
    question).
+10. (Revision 3.0) **A cleared restraint slot stays in its block.** M4a removes a restraint by writing the empty-slot
+    values over it (the engine's qualified template); the block, its pointer and the CONTROL count stay. A block whose
+    every slot is then empty is still pointed to. Whether CAESAR II reads such a block as "no restraint" is the Owner's
+    check (§12.6); if not, M4b moves those removals to the engine's Writer 2 block delete (engine change E1: an excluded
+    restraint CREATE today blocks the whole Writer 2 plan).
 
 ---
 
 ## 14. Change log
+- **3.0 review round 1 (7 Dec 2026, PR 339):** two adds into one block: the first keeps the free slot, the other is
+  listed (§7.2); a removal only where the slot it clears holds that node (§7.2); refused removals worded as removals
+  (§7.5); the re-read checks restraints node by node and the re-compare allowance counts the CNode row each add brings
+  (§7.4); §12.2: the M4a round trip gives the original values, not the original bytes.
+- **3.0 (6 Dec 2026, M4a):** restraints added into a free slot of TARGET's existing restraint block and, with the remove
+  box, restraints only TARGET has cleared, by the engine's Writer 1B slot rule (§7.1, §7.2); presence rows are the ticks
+  and a restraint is written whole; a restraint value row takes the slot operation only with its presence row, otherwise
+  the record pairing (§7.2); the proof allows the restraint counts to move by exactly the planned amount (§7.4); new
+  reasons (§7.5); M4a in §11; risk 10 (§13).
 - **2.9 review round 1 (6 Dec 2026, PR 338):** node numbers inside hangers (IHGRFREE 1-2, IHGRCN) and the nozzle vessel
   node compared through the map and never written (§6.2.4, §7.2); nozzles and equipment compared, not written, until their
   fields are named (§7.2, §13.9); hanger integer fields written as whole numbers only; a TARGET field CAESAR left touching

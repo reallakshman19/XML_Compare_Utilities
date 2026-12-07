@@ -88,7 +88,8 @@ test('demo pair: the 6 writable rows are written from SOURCE, the 9 geometry row
   // NEW TARGET and loads with it (N10).
   assert.deepEqual([...new Set(result.audit.changes.map((c) => c.rule))].sort(), ['CII_WRITER_1A_CARDINALITY_PRESERVING_ELEMENT_FIELD',
     'CII_WRITER_1A_CARDINALITY_PRESERVING_RESTRAINT_SLOT', 'CII_WRITER_1A_CARDINALITY_PRESERVING_RIGID_RECORD']);
-  assert.deepEqual(result.audit.choices, { families: ALL, ticked: 6, untick: [], tickList: null, tickReversed: [], allowNodeNameOverwrite: false, sifEngineeringContext: null });
+  assert.deepEqual(result.audit.choices, { families: ALL, ticked: 6, untick: [], tickList: null, tickReversed: [], allowNodeNameOverwrite: false, sifEngineeringContext: null,
+    removeTargetOnly: false, restraintsAdded: 0, restraintsRemoved: 0 });
   const newMap = JSON.parse(result.newMapJson);
   assert.equal(newMap.target.sha256, sha(result.bytes));
   const S = readCiiForMap({ text: EF05, name: 'S.cii', sha256: sha(bytes(EF05)), side: 'SOURCE' });

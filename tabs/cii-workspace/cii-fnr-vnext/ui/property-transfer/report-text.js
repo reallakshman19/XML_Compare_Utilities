@@ -20,8 +20,30 @@ export const ENGINE_TRANSFER_FAMILIES = Object.freeze(['Process', 'Pipe size and
 export const RECORD_TRANSFER_FAMILIES = Object.freeze(['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces',
   'Hangers']);
 export const TRANSFER_FAMILIES = Object.freeze([...ENGINE_TRANSFER_FAMILIES, ...RECORD_TRANSFER_FAMILIES]);
+
+/** M4a (note 7.2, Rev 3.0): a restraint TARGET lacks (presence only in SOURCE) is added; one only TARGET has (presence only in
+ * TARGET) is removed, only when the user chooses to remove. The node's value rows (code, stiffness, gap, friction, direction)
+ * belong to that one change: a restraint is added or removed whole. A row's group is its pair of node keys. */
+export const RESTRAINT_PRESENCE = 'Restraint presence';
+export const restraintGroup = (row) => row.sourceKey + '|' + row.targetKey;
+/** Map group -> 'CREATE' (only in SOURCE) or 'DELETE' (only in TARGET), from the report's restraint presence rows. */
+export function restraintStructure(report) {
+  const out = new Map();
+  for (const r of report.rows) {
+    if (r.family !== 'Restraints' || r.property !== RESTRAINT_PRESENCE) continue;
+    if (r.outcome === 'only in SOURCE') out.set(restraintGroup(r), 'CREATE');
+    else if (r.outcome === 'only in TARGET') out.set(restraintGroup(r), 'DELETE');
+  }
+  return out;
+}
+
 export function transferTickable(row) {
-  if (!TRANSFER_FAMILIES.includes(row.family) || /presence$/i.test(row.property)) return false;
+  if (!TRANSFER_FAMILIES.includes(row.family)) return false;
+  // M4a: the restraint presence rows are the add and remove ticks; every other presence row is still not written.
+  if (/presence$/i.test(row.property)) {
+    return row.family === 'Restraints' && row.property === RESTRAINT_PRESENCE
+      && (row.outcome === 'only in SOURCE' || row.outcome === 'only in TARGET');
+  }
   // A record row is offered only when it names its TARGET number field (record-spans.js) and the SOURCE number, and the record
   // writer would write it (no recordReason from the report, review round 1 N2); node and text fields never are (M3b).
   if (RECORD_TRANSFER_FAMILIES.includes(row.family)) {
