@@ -19,8 +19,7 @@ export const REASON_TEXT = Object.freeze({
   // M4a: restraints added into, or removed from, TARGET's existing restraint blocks (the engine's codes, in words)
   REMOVAL_NOT_CHOSEN: 'only TARGET has this restraint: tick "remove restraints only TARGET has" to remove it',
   RESTRAINT_SLOT_MUTATION_AUTHORITY_REQUIRED: 'the engine did not qualify adding or removing this restraint',
-  RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET has no single restraint block at this node to hold it '
-    + '(a new restraint block is a later M4 step)',
+  RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET has no single restraint block at this node to hold it',
   RESTRAINT_TARGET_FREE_SLOT_REQUIRED: 'the restraint block at this node in TARGET has no free slot',
   RESTRAINT_SLOT_CREATE_SOURCE_RECORD_AMBIGUOUS: 'which SOURCE restraint is the new one is not clear',
   RESTRAINT_SLOT_CREATE_SOURCE_RECORD_NOT_QUALIFIED: 'the SOURCE restraint cannot be copied (it has a TAG or GUID, or the '
@@ -37,6 +36,26 @@ export const REASON_TEXT = Object.freeze({
   RESTRAINT_EMPTY_SLOT_NUMERIC_TEMPLATE_REQUIRED: 'no empty restraint slot to copy the empty values from',
   RESTRAINT_CONNECTING_NODE_CORRESPONDENCE_REQUIRED: 'its connecting node has no pair in the map',
   RESTRAINT_SLOT_MUTATION_EXACTLY_ONE_CARDINALITY_STEP_REQUIRED: 'more than one restraint is added or removed at this node',
+  // M4c: a new restraint block (engine rule CII_WRITER_2_RESTRAINT_BLOCK_APPEND), the engine's refusals in words
+  RESTRAINT_BLOCK_APPEND_V11_REQUIRED: 'a new restraint block is made only in a CII v11 TARGET',
+  RESTRAINT_BLOCK_APPEND_POINTER_CUSTODY_REQUIRED: 'TARGET\'s element rows cannot be read exactly enough to add a restraint block',
+  RESTRAINT_BLOCK_APPEND_RESTRANT_SECTION_INVALID: 'TARGET\'s restraint section is not in whole 24-row blocks, so no block is added',
+  RESTRAINT_BLOCK_APPEND_CONTROL_COUNT_MISMATCH: 'TARGET\'s restraint block count (CONTROL) does not match its restraint section, '
+    + 'so no block is added',
+  RESTRAINT_BLOCK_APPEND_EMPTY_SLOT_TEMPLATE_REQUIRED: 'TARGET has no empty restraint slot to copy a new block from',
+  RESTRAINT_BLOCK_APPEND_POINTER_OVERFLOW: 'the new restraint block number would not fit its field',
+  RESTRAINT_BLOCK_APPEND_NODE_INVALID: 'no TARGET element ends at this node',
+  RESTRAINT_BLOCK_APPEND_NODE_HAS_BLOCK: 'TARGET has restraint blocks on two elements at this node, so which one should hold it '
+    + 'is not clear',
+  RESTRAINT_BLOCK_APPEND_NODE_HAS_RECORD: 'TARGET already keeps a restraint for this node in another element\'s block',
+  RESTRAINT_BLOCK_APPEND_OWNER_NOT_UNIQUE: 'more than one TARGET element ends at this node, so which one should own a new '
+    + 'restraint block is not clear',
+  RESTRAINT_BLOCK_APPEND_OWNER_HAS_BLOCK: 'the element that would own the new block already has a restraint block',
+  RESTRAINT_BLOCK_APPEND_NEXT_TO_ANOTHER_NEW_BLOCK: 'a new restraint block of this transfer is on an element at this node: '
+    + 'write, compare the new file again, then add this one',
+  RESTRAINT_NEW_BLOCK_NEXT_ROUND: 'a new block here would make another restraint of this transfer unclear: write, compare the '
+    + 'new file again, then add this one',
+  RESTRAINT_NEW_BLOCK_NOT_PLANNED: 'the new restraint block could not be confirmed on a copy of TARGET, so none is added',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
@@ -271,6 +290,12 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     if (r.written) {
       const changes = r.audit.changes.length, bytes = r.proof.checks.find((c) => c.id === 'bytes');
       lines.push((r.proof.ok ? '✔ ' : '✘ ') + 'Written ' + r.fileName + ' · ' + changes + ' field(s)');
+      // M4c: the restraint blocks the engine added (each on the element whose TO node the restraint is at).
+      const blocks = r.audit.newBlocks?.blocks || [];
+      if (blocks.length) {
+        lines.push('New restraint block(s): ' + blocks.slice(0, 12).map((b) => 'node ' + b.node + ' on element ' + b.element
+          + ' (block ' + b.pointer + ')').join(', ') + (blocks.length > 12 ? ', and ' + (blocks.length - 12) + ' more (in the audit)' : ''));
+      }
       for (const c of r.proof.checks) lines.push((c.ok ? '✔ ' : '✘ ') + c.text);
       if (!bytes) lines.push('✘ byte check missing');
       if (!r.proof.ok) lines.push('The proof failed: the CII download is off. Download the audit JSON to see why.');
