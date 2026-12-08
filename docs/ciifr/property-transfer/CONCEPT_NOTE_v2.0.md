@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.1** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.1** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built with this revision.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
@@ -678,7 +678,8 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   - (review round 1) an engine refusal that names its block (a TAG or GUID left in an empty slot, a slot not of the
     expected shape, ...) keeps that block only, with its own code, and the round goes on with the others; a refusal of
     the whole file keeps them all. When the rounds run out with a block still emptied, its removals clear their slots
-    and say so (`RESTRAINT_BLOCK_DELETE_NEXT_ROUND`: write, compare the new file again, then remove). A block taken out
+    and say so (`RESTRAINT_BLOCK_DELETE_NEXT_ROUND`: write, compare the new file again, then remove); (review round 2) a
+    block kept in an earlier round keeps its reason, and is not tried again. A block taken out
     can let an add or a value through too (its node no longer touches two blocks); it goes into the node's other block;
   - a removal whose block keeps another restraint stays a slot clear (M4a); none on the public pairs. A removal at a node
     touching two blocks stays refused, as before;
@@ -755,7 +756,9 @@ points at no block (or at its own new block), and that every restraint the trans
 node by node and element by element (its rows and slot; only its block number may move), so an element pointer moved to
 the wrong block fails. A field moved in more than one round is one audited change, owned as in one round: the CONTROL
 count and a pointer moved down by the removals of every block taken out before it, a pointer that goes to 0 by its own
-block's removals only.
+block's removals only. (Review round 2) CONTROL and each element pointer is one 13-character integer field, so two moves
+audited as one change, or a part of a block audited as a pointer, fail; each block listed must be owned in TARGET by the
+element listed, and its rows and the audit must name that element too.
 
 (Revision 2.8, review round 1) Two more checks: every audited change must belong to a ticked row and to an operation the
 plan applied (`owners`), and every written family must be compared at least as much as before, with the same limits
@@ -794,9 +797,10 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   code (`WRITER_2_RESTRAINT_SHARED_POINTER_ALIAS_UNQUALIFIED`, `..._DELETE_UNIQUE_OWNER_REQUIRED`, `..._BLOCK_METADATA_RESIDUE`,
   `..._CONTROL_BLOCK_COUNT_MISMATCH`, ...), all in words; (review round 1) `RESTRAINT_BLOCK_DELETE_NEXT_ROUND` (the rounds
   ran out); TARGET not read exactly enough (`..._TARGET0_SHA256_MISMATCH`, `..._TARGET0_BYTE_CUSTODY_REQUIRED`, ...) has one
-  sentence, and any other engine delete code is shown in a sentence with its code. The result lists each block taken out
+  sentence, with its code (review round 2), and any other engine delete code is shown in a sentence with its code. The result lists each block taken out
   ("node 910 on element 909-910 (block 26)", TARGET's block numbers); the audit adds `deletedBlocks` (rule, blocks, rounds with each copy's sha
-  and validator, bytes removed, pointers moved).
+  and validator, bytes removed, pointers moved) and (review round 2) `blocksKept`: each removal whose emptied block stays,
+  node by node, with its code, also when no block is taken out.
 
 ---
 
@@ -1072,6 +1076,9 @@ Each step follows the usual cycle:
   (Review round 1) A per-block engine refusal among nine blocks (eight taken out), the rounds limit
   (`RESTRAINT_BLOCK_DELETE_NEXT_ROUND`), BM2 with the ticks the screen sends (the same eight blocks), the owners of a
   pointer moved in three rounds, and a copy that is not the rounds' last (an aliased owner pointer) failing the proof.
+  (Review round 2) The rounds limit keeping an engine code; `blocksKept` in the audit; and, failing the proof, a pointer
+  audited as moved that did not move, two moves audited as one change, and a block named as another element's (in the
+  plan, its rows and the audit; in the audit alone; in the rows alone).
 
 ### 12.3 Deliberate breaks (each must make a test fail)
 - Rule (b) off.
@@ -1100,6 +1107,8 @@ Each step follows the usual cycle:
 - (Revision 4.1, review round 1) M4b: the copy not tied to the rounds' last copy; the planner's document used for the
   pointer count or the new blocks; the owner of a block taken out not checked; the block numbers not checked against the
   cuts; a per-block refusal keeping every block; the rounds limit not worded; a pointer to 0 owned by every round.
+- (Revision 4.1, review round 2) M4b: a block kept before tried again; the codes of blocks kept not in the audit; the
+  change fields, the owners in TARGET, the audit's blocks or the rows' element not checked; TARGET's codes without the code.
 
 ### 12.4 Browser (local copy, then live Pages)
 - The tab opens; the other six tabs are unchanged.
@@ -1169,6 +1178,11 @@ Each step follows the usual cycle:
   delete's changes against TARGET, re-runs its validator per round, and checks the block count and every restraint not
   written (§7.4); new codes and the list of blocks taken out (§7.5); M4b in §11; tests and breaks (§12.2, §12.3); risks 10,
   11 and 12 (§13).
+- **4.1 review round 2 (8 Dec 2026, PR #341):** the second review approved round 1 with three notes, all fixed. N1: a
+  block kept in an earlier round keeps its reason, so the rounds limit no longer words an engine refusal as one more round
+  (§7.2). N2: each pointer and CONTROL change one 13-character field; each block listed owned in TARGET by the element
+  listed, as its rows and the audit say (§7.4). N3: TARGET's four codes keep the code in their sentence, and the audit's
+  `blocksKept` names each code (§7.5).
 - **4.1 review round 1 (7 Dec 2026, PR #341):** S1: the proof ties the copy the file is built on to the last copy the
   delete validator read again (byte for byte and sha), reads that copy for the pointer count, the new blocks and E2's
   validator, checks each block's cut against TARGET's block start and each emptied block's owner pointer (§7.4). N1: an

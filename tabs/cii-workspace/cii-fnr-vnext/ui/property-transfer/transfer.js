@@ -484,6 +484,10 @@ function emptiedBlocks(context, planned0, kept) {
   for (const [p, rs] of byPointer) {
     const cleared = new Set(rs.map((r) => Number(planOf(r)?.slot)));
     if (![...(occupied.get(p) || [])].every((s) => cleared.has(s))) continue; // other restraints stay in it: a CLEAR (M4a)
+    // (review round 2, N1) A block kept in an earlier round keeps its reason: the engine would refuse it again, and the
+    // rounds limit must not word it as one more round.
+    const was = rs.map((r) => kept.get(r.key)).find(Boolean);
+    if (was) { for (const r of rs) kept.set(r.key, was); continue; }
     if (addInto.has(p)) { for (const r of rs) kept.set(r.key, NOT_TRANSFERRED.RESTRAINT_BLOCK_KEPT_FOR_ADD); continue; }
     whole.push(p);
   }
@@ -627,6 +631,9 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
   for (const r of planned.rows) if (r.state === 'WRITE') operationRows.set(r.operationId, [...(operationRows.get(r.operationId) || []), r.key]);
   const ruleOf = new Map(planned.plan.operations.map((op) => [op.operationId, op.policyAuthority]));
   const target = deleted ? deleted.target : staged ? staged.target : context.map.target;
+  // M4b (review round 2, N3): each removal whose emptied block stays, node by node, with the code that says why.
+  const blocksKept = [...new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.blockKept).map((r) => [nodeOfRow(r.row), r.blockKept]))]
+    .map(([node, code]) => ({ node, code }));
   // Each stage's changes are at the byte offsets of the file that stage read: M4b's (blocks taken out) at TARGET's, then
   // M4c's (new blocks) at those of TARGET or M4b's copy, then the engine's slot and field changes and the record fields at
   // those of the last copy.
@@ -656,6 +663,7 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
       validation: deleted.rounds.every((r) => r.validation === 'PASS') ? 'PASS' : 'FAIL', copySha256: deleted.sha256,
       bytesRemoved: deleted.rounds[0].write.byteLengthBefore - deleted.bytes.length,
       pointersMoved: deleted.changes.filter((c) => c.field === BLOCK_DELETE_FIELDS[1]).length } : null,
+    blocksKept: blocksKept.length ? blocksKept : null,
     changes: [...(deleted?.changes || []), ...newBlockChanges, ...(applied?.mutations || []).map((m) => ({
       byteStart: m.absoluteByteStart, byteEnd: m.absoluteByteEnd,
       before: m.beforeField ?? m.claims?.[0]?.beforeField ?? null, after: m.afterField ?? null,
@@ -737,7 +745,7 @@ export async function proveTransfer({ context, report, planned, written, sourceB
       const shaOk = tied && written.audit.deletedBlocks?.copySha256 === deleted.sha256;
       const same = taken === (planned.blockDeletes?.blocks?.length || 0);
       delCopy = tied ? before : null;
-      delCheck = { ok: ok && shaOk && same, text: statuses.join(', ') + (deleted.rounds.length > 1 ? ' (' + deleted.rounds.length + ' rounds)' : '')
+      delCheck = { ok: ok && shaOk && same, text: (statuses.join(', ') || 'no round') + (deleted.rounds.length > 1 ? ' (' + deleted.rounds.length + ' rounds)' : '')
         + (shaOk ? '' : ', copy sha not as audited') + (same ? '' : ', other blocks') };
     } catch (error) { delCheck = { ok: false, text: 'refused (' + (error.code || error.message || String(error)) + ')' }; }
   }
@@ -846,6 +854,9 @@ export async function proveTransfer({ context, report, planned, written, sourceB
   // CONTROL count, one change per element whose restraint pointer differs between TARGET and that copy, one per block taken
   // out: no more, no fewer), and the copy's sha is the one the audit names. (Review round 1, S1 and its note) That copy is
   // the last one the validator read again, and each block taken out is cut where TARGET's block of the number listed starts.
+  // (Review round 2, N2) CONTROL and each element pointer is one 13-character integer field (two moves audited as one change,
+  // or a part of a block audited as a pointer, are not), and each block listed is owned in TARGET by the element listed, which
+  // its rows and the audit name too.
   const isBlockDelete = (c) => c.rule === BLOCK_DELETE_RULE;
   const del = written.audit.changes.filter(isBlockDelete);
   let delOk = true, delText = '';
@@ -859,10 +870,18 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     const starts = restraintBlockStarts(t0, Number(context.targetDocument?.auxiliaryEvidence?.restraints?.sectionRowCount) / 24);
     const cutAt = JSON.stringify(del.filter((c) => c.field === BLOCK_DELETE_FIELDS[2]).map((c) => c.byteStart).sort((a, b) => a - b));
     const listedAt = starts ? JSON.stringify(listed.map((b) => starts[b.pointer - 1]).sort((a, b) => a - b)) : null;
-    const rowsListed = written_.filter((r) => r.blockDeleted).every((r) => listed.some((b) => b.pointer === r.blockDeleted.pointer && b.nodes.includes(r.blockDeleted.node)));
+    const rowsListed = written_.filter((r) => r.blockDeleted).every((r) => listed.some((b) => b.pointer === r.blockDeleted.pointer
+      && b.nodes.includes(r.blockDeleted.node) && b.element === r.blockDeleted.element));
+    const field = (c) => c.byteEnd - c.byteStart === 13 && /^ *\d+$/.test(c.before) && /^ *\d+$/.test(c.after);
+    const fieldsOk = del.filter((c) => c.field !== BLOCK_DELETE_FIELDS[2]).every(field);
+    const ownerOf0 = new Map(Object.values(context.targetDocument?.auxiliaryEvidence?.elements || {})
+      .filter((e) => Number(e.pointers?.restraint || 0) > 0).map((e) => [Number(e.pointers.restraint), e.from + '-' + e.to]));
+    const ownersOk = listed.every((b) => ownerOf0.get(b.pointer) === b.element);
+    const auditOk = JSON.stringify(written.audit.deletedBlocks?.blocks) === JSON.stringify(listed);
     delOk = Boolean(deleted) && Boolean(delCopy) && out !== null && out === latin1Text(deleted.bytes) && n > 0 && kinds(BLOCK_DELETE_FIELDS[0]) === 1
       && kinds(BLOCK_DELETE_FIELDS[1]) === pointers && kinds(BLOCK_DELETE_FIELDS[2]) === n && del.length === n + pointers + 1
-      && written.audit.deletedBlocks?.copySha256 === deleted.sha256 && cutAt === listedAt && rowsListed;
+      && written.audit.deletedBlocks?.copySha256 === deleted.sha256 && cutAt === listedAt && rowsListed
+      && fieldsOk && ownersOk && auditOk;
     delText = n + ' restraint block(s) taken out: ' + (targetBytes.length - e2Base.length) + ' bytes removed by ' + del.length
       + ' audited change(s)' + (delOk ? '' : ', NOT as audited') + '; then ';
   }

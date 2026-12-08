@@ -183,6 +183,11 @@ test('an engine refusal that names one block keeps that block only; the other ei
   assert.deepEqual([r.written, failed(r.proof)], [true, []]);
   assert.deepEqual(removals(r), Object.fromEntries(EF05_OUT.map((n, k) => [n, n === '910' ? 'clear: WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE' : 'block ' + EF05_BLOCKS[k]])));
   assert.deepEqual(r.audit.deletedBlocks.rounds.map((x) => x.blocks), [8]);
+  // (review round 2, N3) The audit names the code of each removal whose block stays.
+  assert.deepEqual(r.audit.blocksKept, [{ node: '910', code: 'WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE' }]);
+  // (review round 2, N1) With one round only, block 26 keeps the engine's code: the rounds limit does not word it as one more round.
+  const r1 = await transfer(input(text(FILES.efs), L.join('\n'), 'efs.cii', 't.cii'), { ...REMOVE, blockDeleteRounds: 1 });
+  assert.equal(removals(r1)['910'], 'clear: WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE');
 });
 
 test('blocks taken out first, then new blocks: EF-05 supports-edits -> source and BM2 step10 -> source', async () => {
@@ -280,6 +285,33 @@ test('proof: the block delete must give exactly its copy, round by round; each t
     { ...c, byteStart: c.byteStart + 6, before: c.before.slice(6), after: c.after.slice(6) }] : [c]));
   assert.equal(half.length, changes.length + 1);
   assert.deepEqual(failed(await prove({ written: withChanges(half) })), ['bytes']);
+  // (review round 2, N2) A pointer field that did not move (an element without a block in TARGET), audited as moved: the bytes
+  // replay and each change is one field; the count of pointer changes is not.
+  const tt0 = latin1(p.tb), tl = tt0.split('\n'), els = tl.indexOf('#$ ELEMENTS');
+  const fieldAt = (e) => { const n = els + 1 + e.parsedElementIndex * 15 + 12; let o = 0; for (let k = 0; k < n; k += 1) o += tl[k].length + 1; return o + 41; };
+  const moved = changes.filter((c) => isDel(c) && c.field === 'ELEMENT_RESTRAINT_POINTER').sort((a, b) => a.byteStart - b.byteStart);
+  const [pa, pb] = moved;
+  const els0 = Object.values(context.targetDocument.auxiliaryEvidence.elements), noBlock = els0.filter((e) => Number(e.pointers.restraint || 0) === 0);
+  const still = fieldAt(noBlock.find((e) => fieldAt(e) >= pb.byteEnd));
+  assert.match(tt0.slice(still, still + 13), /^ {12}0$/);
+  const noop = { ...ptr, byteStart: still, byteEnd: still + 13, before: tt0.slice(still, still + 13), after: tt0.slice(still, still + 13) };
+  assert.deepEqual(failed(await prove({ written: withChanges([...changes, noop]) })), ['bytes']);
+  // Two pointer moves audited as one change, the count kept by that same unmoved pointer: only the shape of the change is wrong.
+  const merged = { ...pa, byteEnd: pb.byteEnd, before: tt0.slice(pa.byteStart, pb.byteEnd), after: pa.after + tt0.slice(pa.byteEnd, pb.byteStart) + pb.after };
+  assert.deepEqual(failed(await prove({ written: withChanges([...changes.filter((c) => c !== pa && c !== pb), merged, noop]) })), ['bytes']);
+  // A block listed as another element's (one without a block in TARGET), in the plan, its rows and the audit alike: the
+  // re-read holds; the owner in TARGET does not. Then the audit alone, or the rows alone, naming that element.
+  const b0 = planned.blockDeletes.blocks[0], name = noBlock[0].from + '-' + noBlock[0].to;
+  const blocksAs = planned.blockDeletes.blocks.map((b) => (b === b0 ? { ...b, element: name } : b));
+  const rowsAs = planned.rows.map((x) => (x.blockDeleted?.pointer === b0.pointer ? { ...x, blockDeleted: { ...x.blockDeleted, element: name } } : x));
+  const auditAs = { ...written, audit: { ...written.audit, deletedBlocks: { ...written.audit.deletedBlocks, blocks: blocksAs } } };
+  assert.deepEqual(failed(await prove({ planned: { ...planned, rows: rowsAs, blockDeletes: { ...planned.blockDeletes, blocks: blocksAs } }, written: auditAs })), ['bytes']);
+  assert.deepEqual(failed(await prove({ written: auditAs })), ['bytes']);
+  assert.deepEqual(failed(await prove({ planned: { ...planned, rows: rowsAs } })), ['bytes']);
+  // No round at all: the validators line says so.
+  const none = await prove({ deleted: { ...deleted, rounds: [] } });
+  assert.ok(failed(none).includes('validators'));
+  assert.match(checkText(none, 'validators'), /no round/);
   // A block taken out, audited as two changes: the bytes still replay, the count does not.
   const blk = changes.find((c) => isDel(c) && c.field === 'RESTRAINT_BLOCK_REMOVED'), mid = blk.byteStart + 1000;
   const split = changes.flatMap((c) => (c === blk ? [{ ...c, byteEnd: mid, before: c.before.slice(0, 1000) }, { ...c, byteStart: mid, before: c.before.slice(1000) }] : [c]));
@@ -331,6 +363,9 @@ test('when the engine refuses the block delete, the removals stay M4a slot clear
   const r = await transfer(input(text(FILES.efs), l.join('\n'), 'efs.cii', 't.cii'), REMOVE);
   assert.deepEqual([r.written, failed(r.proof), r.audit.deletedBlocks], [true, [], null]);
   assert.deepEqual(removals(r), Object.fromEntries(EF05_OUT.map((n) => [n, 'clear: WRITER_2_RESTRAINT_CONTROL_BLOCK_COUNT_MISMATCH'])));
+  // (review round 2, N3) The audit names each code too, also when no block is taken out.
+  assert.deepEqual(Object.fromEntries(r.audit.blocksKept.map((x) => [x.node, x.code])),
+    Object.fromEntries(EF05_OUT.map((n) => [n, 'WRITER_2_RESTRAINT_CONTROL_BLOCK_COUNT_MISMATCH'])));
   assert.match(reasonText('WRITER_2_RESTRAINT_CONTROL_BLOCK_COUNT_MISMATCH'), /so the block stays, empty$/);
 });
 
@@ -358,7 +393,8 @@ test('the engine refusing a forged document, or a throw inside the stage, keeps 
     assert.ok(REASON_TEXT[code], code);
   }
   // (review round 1, N6) The engine's other delete codes in words.
-  assert.match(reasonText('WRITER_2_RESTRAINT_TARGET0_SHA256_MISMATCH'), /^TARGET could not be read exactly enough to take a block out/);
+  assert.equal(reasonText('WRITER_2_RESTRAINT_TARGET0_SHA256_MISMATCH'), 'TARGET could not be read exactly enough to take a block out '
+    + '(WRITER_2_RESTRAINT_TARGET0_SHA256_MISMATCH), so it stays, empty');
   assert.equal(reasonText('WRITER_2_RESTRAINT_SLOT_SHAPE_REQUIRED'),
     'the engine could not confirm taking the block out (WRITER_2_RESTRAINT_SLOT_SHAPE_REQUIRED), so it stays, empty');
   // Blocks only (no value written, no new block): the proof still re-runs the delete validator; a round said to take out
