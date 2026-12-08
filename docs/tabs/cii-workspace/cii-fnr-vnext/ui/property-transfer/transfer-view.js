@@ -92,14 +92,19 @@ export const REASON_TEXT = Object.freeze({
     + 'writes it (right-justified), so no rigid is changed',
   RIGID_E3_POINTER_CUSTODY_REQUIRED: 'TARGET\'s element rows cannot be read exactly enough to change a rigid',
   RIGID_E3_POINTERS_NOT_ONE_PER_ROW: 'TARGET\'s rigid rows are not one per rigid element, so no rigid is changed',
-  RIGID_E3_ROW_TEMPLATE_REQUIRED: 'TARGET has no rigid row to copy a new row\'s layout from',
+  RIGID_E3_ROW_TEMPLATE_REQUIRED: 'TARGET has no rigid row to copy a new row\'s layout from (a rigid is added only to a TARGET '
+    + 'that already has at least one)',
+  RIGID_E3_ROW_TEMPLATE_NOT_TWO_FIELDS: 'TARGET\'s last rigid row holds more than a weight and a type, so a new row copied from it '
+    + 'would carry that text: the rigid is not added',
+  RIGID_E3_TYPE_NOT_KNOWN: 'the SOURCE rigid type is not a whole number 0-4 (the codes CAESAR II files hold), so it is not added',
   RIGID_E3_POINTER_OVERFLOW: 'the new rigid row number would not fit its field',
   RIGID_E3_ELEMENT_INVALID: 'the TARGET element was not found',
-  RIGID_E3_ELEMENT_LISTED_TWICE: 'this element is both added and removed in this transfer',
+  RIGID_E3_ELEMENT_LISTED_TWICE: 'this element is listed twice in this transfer (added and removed, or added twice)',
   RIGID_E3_ELEMENT_ALREADY_RIGID: 'the TARGET element is already rigid',
   RIGID_E3_ELEMENT_NOT_RIGID: 'the TARGET element is not rigid',
   RIGID_E3_ELEMENT_HAS_BEND: 'the TARGET element has a bend, and no CAESAR file holds a rigid with a bend, so it is not made rigid',
-  RIGID_E3_VALUE_NOT_PRINTED_EXACTLY: 'the SOURCE weight or type has more digits than the rigid row can hold exactly',
+  RIGID_E3_VALUE_NOT_PRINTED_EXACTLY: 'the SOURCE weight or type has more digits than the engine\'s number format prints exactly '
+    + '(6 significant), so it is not rounded and not added',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',

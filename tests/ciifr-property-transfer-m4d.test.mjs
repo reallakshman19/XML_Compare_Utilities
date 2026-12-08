@@ -262,6 +262,18 @@ test('proof: the rigid stage must give exactly its copy; each tamper is caught',
   const removes = planned.rigids.removes.map((x, k) => (k === 0 ? { ...x, pointer: x.pointer - 1 } : x));
   assert.deepEqual(failed(await prove({ planned: { ...planned, rigids: { ...planned.rigids, removes } },
     written: { ...written, audit: { ...written.audit, rigids: { ...written.audit.rigids, removed: removes } } } })), ['bytes']);
+  // (Review round 1, N7 and N1) SOURCE's own row read in the proof: the paired SOURCE element with another type, or with a
+  // third value, and the added rigid is not SOURCE's row (the plan, the audit and the new file all agree with each other).
+  const sEls = context.sourceDocument.auxiliaryEvidence.elements;
+  const [sKey, sEl] = Object.entries(sEls).find(([, e]) => name(e) === planned.rigids.adds[0].element);
+  const withSource = (rawFields) => ({ ...context, sourceDocument: { ...context.sourceDocument, auxiliaryEvidence: { ...context.sourceDocument.auxiliaryEvidence,
+    elements: { ...sEls, [sKey]: { ...sEl, rigidRecord: { ...sEl.rigidRecord, rawFields } } } } } });
+  const rf = sEl.rigidRecord.rawFields;
+  for (const fields of [[rf[0], String(Number(rf[1]) + 1)], [...rf, '9']]) {
+    const t9 = await prove({ context: withSource(fields) });
+    assert.deepEqual(failed(t9), ['reread']);
+    assert.match(checkText(t9, 'reread'), new RegExp('element ' + planned.rigids.adds[0].element + ' rigid is not SOURCE\'s row'));
+  }
   // No rigid stage given, while the audit holds its changes.
   assert.ok(failed(await prove({ rigids: null })).includes('bytes'));
   // The new file changed outside the audit (its sha restated): an untouched rigid's weight. The re-read names it.
@@ -274,6 +286,19 @@ test('proof: the rigid stage must give exactly its copy; each tamper is caught',
   assert.match(checkText(t8, 'reread'), new RegExp('element ' + name(first) + ' rigid changed'));
 });
 
+test('a SOURCE rigid row with more than two values is not added, and says why (review round 1, N1)', async () => {
+  const els = await elementsOf(EF05);
+  const y = els.filter((e) => !Number(e.pointers.rigid) && !Number(e.pointers.bend))[300];
+  const S = makeSyntheticPair(EF05, [{ kind: 'AUX_RECORD_ADD', section: 'RIGID', element: y.parsedElementIndex + 1, rows: [[12, 3, 9]] }]).text;
+  const p = input(S, EF05, 's.cii', 't.cii');
+  const i = { map: p.map, source: { bytes: p.sb, name: 's.cii', doc: p.S }, target: { bytes: p.tb, name: 't.cii', doc: p.T } };
+  const context = await buildCompareContext(i);
+  const report = await buildCompareReport(i, { context, createdAt: 'T' });
+  const rig = await planRigids(context, report, { families: RIG });
+  const row = rig.planned.rows.find((r) => r.rigid && r.row.targetKey === rowKey(y));
+  assert.deepEqual([rig.rigids, rig.kept.get(row.key)], [null, NOT_TRANSFERRED.RIGID_SOURCE_ROW_REQUIRED]);
+});
+
 test('screen: rigid presence rows only one file has are ticks; every E3 code and every rigid code is in words', () => {
   const row = (outcome) => ({ family: 'Rigids', property: RIGID_PRESENCE, outcome });
   assert.deepEqual(['only in SOURCE', 'only in TARGET', 'different', 'same'].map((o) => transferTickable(row(o))), [true, true, false, false]);
@@ -283,6 +308,8 @@ test('screen: rigid presence rows only one file has are ticks; every E3 code and
   }
   const page = readFileSync(new URL('docs/cii-fnr-vnext.html', root), 'utf8');
   assert.match(page, /remove restraints and rigids only TARGET has/);
+  assert.match(page, /TARGET must already have at least one rigid row/);
+  assert.match(REASON_TEXT[RIGID_E3.VALUE_NOT_EXACT], /6 significant/);
   assert.equal(readFileSync(new URL('docs/tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js', root), 'utf8'),
     readFileSync(new URL('tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js', root), 'utf8'));
 });

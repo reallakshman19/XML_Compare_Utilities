@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.2** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.2** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built with this revision, on
 synthetic pairs (no public pair has a rigid added or removed).
@@ -803,6 +803,10 @@ the rigids listed in the plan and in the audit must be the same; the node pairs 
 other stages are then proved against the copy. The re-read checks every element against TARGET itself: an element added
 holds SOURCE's weight and type, an element removed is not rigid, every other rigid keeps TARGET's row values (less the
 weight Writer 1B wrote, proved by the re-compare), so a pointer that points at another rigid's row fails.
+(Review round 1) An added rigid must also be exactly SOURCE's own row, read from SOURCE in the proof: two values, the
+weight and the type of the paired SOURCE element. Each stage's audited changes are at the byte offsets of the file that
+stage read (`stage` names it): the rigids at TARGET's; with rigids done, the blocks taken out (M4b) at those of the rigid
+copy, then M4c's at those of the copy before it; so `audit.changes` replays stage by stage, not in one pass on TARGET.
 
 (Revision 2.8, review round 1) Two more checks: every audited change must belong to a ticked row and to an operation the
 plan applied (`owners`), and every written family must be compared at least as much as before, with the same limits
@@ -851,7 +855,10 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   `..._RIGID_SECTION_INVALID`, `..._CONTROL_COUNT_MISMATCH`, `..._CONTROL_COUNT_NOT_RIGHT_JUSTIFIED`,
   `..._POINTER_CUSTODY_REQUIRED`, `..._POINTERS_NOT_ONE_PER_ROW`, `..._ROW_TEMPLATE_REQUIRED`, `..._POINTER_OVERFLOW`,
   `..._ELEMENT_INVALID`, `..._ELEMENT_LISTED_TWICE`, `..._ELEMENT_ALREADY_RIGID`, `..._ELEMENT_NOT_RIGID`,
-  `..._ELEMENT_HAS_BEND`, `..._VALUE_NOT_PRINTED_EXACTLY`), all in words. The result lists each rigid added (for example
+  `..._ELEMENT_HAS_BEND`, `..._VALUE_NOT_PRINTED_EXACTLY`, and (review round 1) `..._ROW_TEMPLATE_NOT_TWO_FIELDS`: TARGET's
+  last rigid row holds text after its two fields, which a new row would carry; `..._TYPE_NOT_KNOWN`: a type that is not a
+  whole number 0-4), all in words. (Review round 1) SOURCE's rigid row must hold exactly two values (else
+  `RIGID_SOURCE_ROW_REQUIRED`); a row that already says why keeps its reason if a later step fails. The result lists each rigid added (for example
   "element 40-50 (weight 250, type 2, row 210)") and removed ("element 150-160 (row 210)", TARGET's row numbers); the audit adds
   `rigids` (rule, added, removed, validator, the copy's sha, bytes changed, pointers moved) and names TARGET, not the copy.
 
@@ -1242,13 +1249,20 @@ Each step follows the usual cycle:
 13. (Revision 4.2) **Rigids on synthetic pairs only.** No public pair, and no pair CAESAR II wrote, has a rigid added or
     removed, so M4d is built and proved on pairs the synthetic maker made in CAESAR II's layout. A new row goes after the
     last one, as CAESAR II's own files keep rows out of element order, and an added rigid's type code is SOURCE's as it is
-    (0-4 in every file measured). Whether CAESAR II reads such a file as expected is the Owner's check (§12.6), with the
+    (0-4 in the CAESAR II-written benchmark files measured locally; the public files hold 0 only; any other type is refused,
+    review round 1). A rigid is added only to a TARGET that already has a rigid row of exactly two fields (its layout is
+    copied). Whether CAESAR II reads such a file as expected is the Owner's check (§12.6), with the
     M4d pack. An element with a bend is never made rigid (no CAESAR file measured holds both). A transfer with rigids
     compares a copy again before the other stages: the synthetic EF-05 pair about 11 s in node.
 
 ---
 
 ## 14. Change log
+- **4.2, review round 1 (8 Dec 2026, PR #342):** E3 refuses a template row with text after its two fields, a type that is
+  not a whole number 0-4, a value that is not a number, and a tiny value printed as 0; its validator works every rigid
+  pointer out itself and requires an added rigid of exactly two values; CIIFR requires SOURCE's row of two values, owns a
+  pointer move only by rows done, and keeps a row's own reason if a later step fails; the proof checks an added rigid
+  against SOURCE's own row; each stage's audit offsets are those of the file it read (§7.4); words (§7.5); risk 13.
 - **4.2 (8 Dec 2026, M4d):** a rigid only SOURCE has is added (a new row after the last, SOURCE's weight and type) and, with
   the remove box, one only TARGET has is removed (later rigids renumbered), by engine change E3 (a new Writer 2 rule and
   three new engine files; no existing engine file changed), first, on a copy of TARGET (§7.1, §7.2); the proof proves E3's

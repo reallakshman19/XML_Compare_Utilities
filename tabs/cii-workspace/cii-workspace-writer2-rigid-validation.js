@@ -1,6 +1,7 @@
 /* Writer 2, RIGID add and delete: the validator (engine change E3, CIIFR M4d). Separate from the writer and blind to its byte
- * list: it plans again from TARGET and the writer's element lists, then compares TARGET and the new file line by line and
- * re-reads both. The new file must be TARGET with exactly: the RIGID rows of the rigids removed taken out (the others the same
+ * list: it plans again from TARGET and the writer's element lists (so it checks the file against the writer's lists; the
+ * caller checks those lists against what it asked for), works out every element's new rigid pointer itself (not from the
+ * plan), then compares TARGET and the new file line by line and re-reads both. The new file must be TARGET with exactly: the RIGID rows of the rigids removed taken out (the others the same
  * lines, in the same order), one new row per rigid added after them (the planned text and TARGET's last RIGID row's line
  * ending); the CONTROL rigid count (row 2, field 2) moved from N to N + added - removed; and the rigid pointer field (ELEMENTS
  * row 13, field 2) of exactly the planned elements moved as planned. Every other line is the same text with the same line
@@ -51,6 +52,23 @@ export function validateCiiWriter2Rigid({ before, after, writerResult }) {
   }
   const N = plan.rowCountBefore, n = plan.adds.length - plan.removes.length;
   const moves = new Map(plan.moves.map((m) => [m.parsedElementIndex, m]));
+  // Each element's new rigid pointer, worked out here from TARGET's pointers and the writer's lists (review round 1, N3): a
+  // removed rigid 0; another rigid its pointer less the rows removed below it; an added one N - removed + its rank in element
+  // order; a plain element 0. The plan must say the same for every element.
+  const byIndexB = new Map(Object.values(before?.auxiliaryEvidence?.elements || {}).map((e) => [Number(e.parsedElementIndex), e]));
+  const pointerB = (index) => Number(byIndexB.get(index)?.pointers?.rigid || 0);
+  const removedPointers = [...new Set((wp.removes || []).map((r) => pointerB(Number(r.parsedElementIndex))))].filter((p) => p > 0);
+  const addRank = new Map([...new Set((wp.adds || []).map((a) => Number(a.parsedElementIndex)))].sort((a, b) => a - b).map((i, k) => [i, k + 1]));
+  const workedOut = (index) => {
+    const p = pointerB(index);
+    if (addRank.has(index)) return N - removedPointers.length + addRank.get(index);
+    if (p <= 0 || removedPointers.includes(p)) return 0;
+    return p - removedPointers.filter((q) => q < p).length;
+  };
+  for (const [index, e] of byIndexB) {
+    const planned = moves.has(index) ? moves.get(index).newPointer : pointerB(index);
+    if (planned !== workedOut(index)) fail('element ' + e.from + '-' + e.to + ' rigid pointer planned ' + planned + ', worked out ' + workedOut(index));
+  }
   const eB = rigidSectionEnvelope(B), eA = rigidSectionEnvelope(A);
   const elementsAt = (file) => file.lines.findIndex((l) => markerName(l.text) === 'ELEMENTS');
   if (!eB || !eA) fail('RIGID section missing or not clean');
@@ -101,13 +119,14 @@ export function validateCiiWriter2Rigid({ before, after, writerResult }) {
   for (const [key, e] of Object.entries(elB)) {
     const a = elA[key], index = Number(e.parsedElementIndex);
     if (!a || a.from !== e.from || a.to !== e.to) { fail('element ' + e.from + '-' + e.to + ' not read again'); continue; }
-    const want = moves.has(index) ? moves.get(index).newPointer : Number(e.pointers?.rigid || 0);
+    const want = workedOut(index);
     if (Number(a.pointers?.rigid || 0) !== want) fail('element ' + e.from + '-' + e.to + ' rigid pointer ' + (a.pointers?.rigid || 0) + ', planned ' + want);
     for (const k of OTHER_POINTERS) if (Number(a.pointers?.[k] || 0) !== Number(e.pointers?.[k] || 0)) fail('element ' + e.from + '-' + e.to + ' ' + k + ' pointer moved');
     const values = a.rigidRecord?.rawFields || null;
     if (added.has(index)) {
       const p = added.get(index);
-      if (!values || !sameNumber(Number(values[0]), p.weight) || !sameNumber(Number(values[1]), p.type)) fail('element ' + e.from + '-' + e.to + ' new rigid values');
+      // Exactly two values (review round 1, N1): the planned weight and type, nothing carried from another row.
+      if (!values || values.length !== 2 || !sameNumber(Number(values[0]), p.weight) || !sameNumber(Number(values[1]), p.type)) fail('element ' + e.from + '-' + e.to + ' new rigid values');
     } else if (want > 0 && JSON.stringify(values) !== JSON.stringify(e.rigidRecord?.rawFields || null)) {
       fail('element ' + e.from + '-' + e.to + ' rigid values changed');
     }

@@ -84,6 +84,25 @@ test('plan: each element refusal has its own code, and the others still go', asy
   assert.equal(rigidFieldText(1.2345678, 15), null);
 });
 
+test('plan (review round 1): a type not a whole number 0-4, a value not a number, a tiny value printed as 0, a template row with a third field', async () => {
+  const d = await doc();
+  const plain = elements(d).filter((e) => !Number(e.pointers.rigid) && !Number(e.pointers.bend)).map((e) => e.parsedElementIndex);
+  const asks = [[1, 2.5], [1, -7], [1, 5], [null, 0], ['', 0], [5e-13, 0], ['1', 0], [1, '2'], [12, 4], [0, 0]];
+  const plan = buildCiiWriter2RigidPlan({ targetDocument: d, adds: asks.map(([weight, type], k) => ({ parsedElementIndex: plain[k], weight, type })) });
+  assert.deepEqual(plan.refused.map((r) => [plain.indexOf(r.parsedElementIndex), r.blockers]), [
+    [0, [B.TYPE_NOT_KNOWN]], [1, [B.TYPE_NOT_KNOWN]], [2, [B.TYPE_NOT_KNOWN]], [3, [B.VALUE_NOT_EXACT]], [4, [B.VALUE_NOT_EXACT]],
+    [5, [B.VALUE_NOT_EXACT]], [6, [B.VALUE_NOT_EXACT]], [7, [B.VALUE_NOT_EXACT]],
+  ]);
+  assert.deepEqual(plan.adds.map((a) => [a.weight, a.type, a.rowText]), [[12, 4, '        12.0000      4.00000'], [0, 0, '       0.000000     0.000000']]);
+  assert.deepEqual([rigidFieldText(5e-13, 15), rigidFieldText(0, 15), rigidFieldText(null, 15), rigidFieldText('3', 13)], [null, '       0.000000', null, null]);
+  // TARGET's last RIGID row with a third field: a new row would carry it, so no rigid is added (a removal still goes).
+  const rows = rigidRows(EF05), at = EF05.indexOf('\n' + rows[210] + '\n#$ EXPJT') + 1;
+  const tail = await intake(EF05.slice(0, at) + rows[210] + '      9.00000' + EF05.slice(at + rows[210].length));
+  const pt = buildCiiWriter2RigidPlan({ targetDocument: tail, adds: ADDS, removes: [{ parsedElementIndex: 1 }] });
+  assert.deepEqual(pt.refused.map((r) => r.blockers), [[B.TEMPLATE_NOT_TWO_FIELDS], [B.TEMPLATE_NOT_TWO_FIELDS]]);
+  assert.deepEqual([pt.ready, pt.adds.length, pt.removes.map((r) => r.pointer)], [true, 0, [1]]);
+});
+
 test('plan: whole-file refusals: not v11, CONTROL count, its layout, pointers not one per row, no row to copy', async () => {
   const d = await doc();
   const all = (p) => p.refused.every((r) => r.blockers.length && p.blockers.every((b) => r.blockers.includes(b)));

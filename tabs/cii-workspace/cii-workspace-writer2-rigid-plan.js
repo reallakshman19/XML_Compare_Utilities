@@ -6,7 +6,8 @@
  * pointer goes to 0, every rigid pointer above it goes down by one, and CONTROL moves by the rows added less those removed.
  * A new row is TARGET's own last RIGID row with the weight and the type code printed into its two fields by the engine's
  * Writer 1A number format (formatCiiWriterSig6), so it keeps that row's layout and line ending; a value that format cannot
- * print exactly is refused.
+ * print exactly is refused, and so is a template row with any text after its two fields (it would be copied into the new
+ * rigid) and a type code that is not a whole number 0-4 (the codes in the CAESAR II files measured).
  *
  * Narrow on purpose: CII v11 only; exact element pointer custody (the physical field equals the intake's pointer, element by
  * element); the rigid pointers must be exactly 1..N, one element each; an element added must have no rigid and no bend (no
@@ -35,6 +36,8 @@ export const RIGID_E3 = Object.freeze({
   NOT_RIGID: 'RIGID_E3_ELEMENT_NOT_RIGID',
   HAS_BEND: 'RIGID_E3_ELEMENT_HAS_BEND',
   VALUE_NOT_EXACT: 'RIGID_E3_VALUE_NOT_PRINTED_EXACTLY',
+  TEMPLATE_NOT_TWO_FIELDS: 'RIGID_E3_ROW_TEMPLATE_NOT_TWO_FIELDS',
+  TYPE_NOT_KNOWN: 'RIGID_E3_TYPE_NOT_KNOWN',
 });
 
 const ELEMENT_ROWS = 15;
@@ -69,12 +72,15 @@ function sectionRow(physicalFile, name, rowIndex) {
 }
 const i13 = (value) => String(value).padStart(13, ' ');
 const sameNumber = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= Math.max(1e-12, Math.abs(b) * 1e-12);
-/** The field text the row gets for `value` in a field `width` wide, or null when the engine's format cannot print it exactly. */
+// Printed exactly: the same number to 12 significant digits (no absolute floor: a tiny value printed as 0 is not exact).
+const printedExactly = (t, x) => Number.isFinite(t) && (x === 0 ? t === 0 : Math.abs(t - x) <= Math.abs(x) * 1e-12);
+/** The field text the row gets for `value` (a finite number) in a field `width` wide, or null when it is not a number or the
+ * engine's format cannot print it exactly. */
 export function rigidFieldText(value, width) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const number = value;
   const token = formatCiiWriterSig6(number);
-  if (token.length > width || !sameNumber(Number(token), number)) return null;
+  if (token.length > width || !printedExactly(Number(token), number)) return null;
   return token.padStart(width, ' ');
 }
 /** The element blocks of the physical file with their rigid and bend pointer fields (exact columns). */
@@ -149,7 +155,9 @@ export function buildCiiWriter2RigidPlan({ targetDocument, adds = [], removes = 
     if (c && c.bend !== 0) why.push(B.HAS_BEND);
     const weightText = rigidFieldText(a?.weight, FIELD_WIDTHS[0]), typeText = rigidFieldText(a?.type, FIELD_WIDTHS[1]);
     if (weightText === null || typeText === null) why.push(B.VALUE_NOT_EXACT);
+    else if (!Number.isInteger(a.type) || a.type < 0 || a.type > 4) why.push(B.TYPE_NOT_KNOWN);
     if (!template) why.push(B.TEMPLATE_REQUIRED);
+    else if (template.tail.trim() !== '') why.push(B.TEMPLATE_NOT_TWO_FIELDS);
     if (why.length) { refused.push(deepFreeze({ parsedElementIndex: index, blockers: [...new Set(why)] })); continue; }
     chosenAdds.push({ c, weight: Number(a.weight), type: Number(a.type), rowText: weightText + typeText + template.tail });
   }
@@ -195,4 +203,4 @@ export function buildCiiWriter2RigidPlan({ targetDocument, adds = [], removes = 
   });
 }
 
-export const _test = Object.freeze({ markerName, sectionRow, sameNumber, i13 });
+export const _test = Object.freeze({ markerName, sectionRow, sameNumber, printedExactly, i13 });

@@ -426,14 +426,16 @@ function replayChanges(text, changes) {
  * compared and planned again, and the removals done are carried into that plan (carryBlockDeletes). A block taken out can let
  * another removal through (its node no longer touches two blocks); when that one empties its block too, the same is done again
  * on the copy (at most 6 rounds). A round is kept only when the engine plans exactly its blocks, its validator passes on the
- * copy, the audit's changes (all rounds, at TARGET's byte offsets) give the copy byte for byte, every row the plan before wrote
+ * copy, the audit's changes (all rounds, at the byte offsets of the file this stage read: TARGET, or M4d's copy when rigids
+ * were added or removed first) give the copy byte for byte, every row the plan before wrote
  * is written again, and the rows still different are those before less the removals done; otherwise that round's removals
  * stay slot CLEARs and say why (`kept`). picks.blockDelete === false keeps M4a (tests).
  * input: as planTransfer, plus progress. output: { context, report, planned, deleted, kept }: the last copy's context, report
  * and plan, or the first ones (deleted null); kept: Map(row key -> why the block stays). deleted: { rounds: [{ scope, write
  * (the engine's result), validation, bytes, sha256, pointers (its blocks, in the numbers of the file it read) }], bytes,
  * sha256, document (the last copy's), target (TARGET's name and sha256), blocks: [{ pointer (TARGET's number), nodes, element,
- * round }], rows (the removal rows carried), changes (the audit's: every round, at TARGET's byte offsets) }.
+ * round }], rows (the removal rows carried), changes (the audit's: every round, at the byte offsets of the file this stage
+ * read: TARGET, or M4d's copy) }.
  */
 export async function planBlockDeletes(context, report, picks = {}, progress = () => {}, first = null) {
   // M4d: on the rigid stage's copy, the plan already made there (`first`) is the first plan.
@@ -646,8 +648,9 @@ export async function planRigids(context, report, picks = {}, progress = () => {
       const index = Number(t?.parsedElementIndex);
       if (!s || !t || !Number.isSafeInteger(index) || byIndex.has(index)) { kept.set(r.key, NOT_TRANSFERRED.RIGID_ELEMENT_NOT_UNIQUE); continue; }
       if (r.rigid === 'ADD') {
+        // SOURCE's row: exactly the two values, weight and type (review round 1, N1).
         const values = sElements[String(s.parsedElementIndex)]?.rigidRecord?.rawFields;
-        if (!Array.isArray(values) || values.length < 2) { kept.set(r.key, NOT_TRANSFERRED.RIGID_SOURCE_ROW_REQUIRED); continue; }
+        if (!Array.isArray(values) || values.length !== 2) { kept.set(r.key, NOT_TRANSFERRED.RIGID_SOURCE_ROW_REQUIRED); continue; }
         adds.push({ parsedElementIndex: index, weight: Number(values[0]), type: Number(values[1]) });
       } else removes.push({ parsedElementIndex: index });
       byIndex.set(index, r);
@@ -657,6 +660,7 @@ export async function planRigids(context, report, picks = {}, progress = () => {
     for (const x of plan.refused) kept.set(byIndex.get(x.parsedElementIndex).key, x.blockers[0]);
     const refused = new Set(plan.refused.map((x) => x.parsedElementIndex));
     const doing = [...byIndex].filter(([i]) => !refused.has(i)).map(([, r]) => r);
+    const doingAt = new Set([...byIndex.keys()].filter((i) => !refused.has(i)));
     if (!plan.ready || !doing.length) return at0;
     const write = applyCiiWriter2Rigid({ targetDocument: context.targetDocument,
       adds: adds.filter((a) => !refused.has(a.parsedElementIndex)), removes: removes.filter((x) => !refused.has(x.parsedElementIndex)) });
@@ -673,7 +677,7 @@ export async function planRigids(context, report, picks = {}, progress = () => {
     const SECTION = { [RIGID_E3_CHANGES.CONTROL]: 'CONTROL', [RIGID_E3_CHANGES.POINTER]: 'ELEMENTS' };
     for (const m of write.mutations) {
       const rows = m.kind === RIGID_E3_CHANGES.CONTROL ? doing
-        : m.kind === RIGID_E3_CHANGES.POINTER ? (byIndex.has(m.parsedElementIndex) ? [rowOf(m.parsedElementIndex)]
+        : m.kind === RIGID_E3_CHANGES.POINTER ? (doingAt.has(m.parsedElementIndex) ? [rowOf(m.parsedElementIndex)]
           : removedAt.filter((x) => x.pointer < m.oldPointer).map((x) => x.r))
           : m.kind === RIGID_E3_CHANGES.ROW_REMOVED ? [rowOf(m.parsedElementIndex)]
             : m.kind === RIGID_E3_CHANGES.ROWS_APPENDED ? m.elements.map(rowOf) : null;
@@ -715,7 +719,8 @@ export async function planRigids(context, report, picks = {}, progress = () => {
       removes: done.removes.map((x) => ({ element: element(x), pointer: x.pointer })), rows, changes,
       operations: [...new Set(rows.map((r) => r.operationId))] } };
   } catch {
-    return keepAll(NOT_TRANSFERRED.RIGID_NOT_PLANNED);
+    // A row that already says why keeps its own reason (review round 1, N6).
+    return keepAll(NOT_TRANSFERRED.RIGID_NOT_PLANNED, asked.filter((r) => !kept.has(r.key)));
   }
 }
 
@@ -815,7 +820,8 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
     newBlocks: staged ? { rule: NEW_BLOCK_RULE, blocks: staged.blocks, validation: staged.validation.status,
       copySha256: staged.append.sha256, bytesAdded: staged.bytes.length - staged.append.byteLengthBefore } : null,
     // M4b: the blocks the removals emptied, taken out by the engine's Writer 2 delete into a copy of TARGET.
-    // (Each round's copy is in `rounds`; the changes below are all rounds' together, at TARGET's byte offsets.)
+    // (Each round's copy is in `rounds`; the changes below are all rounds' together, at the byte offsets of the file this
+    // stage read: TARGET, or M4d's copy when rigids ran first; see `stage` on each change.)
     deletedBlocks: deleted ? { rule: BLOCK_DELETE_RULE, blocks: deleted.blocks,
       rounds: deleted.rounds.map((r) => ({ blocks: r.pointers.length, validation: r.validation, copySha256: r.sha256 })),
       validation: deleted.rounds.every((r) => r.validation === 'PASS') ? 'PASS' : 'FAIL', copySha256: deleted.sha256,
@@ -1039,13 +1045,24 @@ export async function proveTransfer({ context, report, planned, written, sourceB
       const weightWritten = new Set(planned.rows.filter((r) => r.state === 'WRITE' && r.row?.family === 'Rigids' && r.row.property === 'Rigid weight')
         .map((r) => String(r.row.targetKey).replace(/ rigid$/, '').replace('->', '-')));
       const kept = (name, v) => (v && weightWritten.has(name) ? v.slice(1) : v);
+      // An added rigid's row is SOURCE's own, read from SOURCE here (review round 1, N1 and N7): exactly two values, the
+      // weight and the type of the paired SOURCE element (one element of that name in SOURCE).
+      const sEls = Object.values(context0.sourceDocument?.auxiliaryEvidence?.elements || {});
+      const sourceOf = new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.rigidAdded)
+        .map((r) => [r.rigidAdded.element, String(r.row?.sourceKey).replace(/ rigid$/, '').replace('->', '-')]));
+      const sourceRow = (name) => {
+        const s = sEls.filter((x) => x.from + '-' + x.to === sourceOf.get(name));
+        return s.length === 1 ? s[0].rigidRecord?.rawFields || null : null;
+      };
       if (els0.length !== els1.length) nodesWrong.push('element count changed');
       els0.forEach((e, i) => {
         const name = e.from + '-' + e.to, e1 = els1[i], v0 = e.rigidRecord?.rawFields || null, v1 = e1?.rigidRecord?.rawFields || null;
         const rigid1 = Number(e1?.pointers?.rigid || 0) > 0;
         if (!e1 || e1.from + '-' + e1.to !== name) { nodesWrong.push('element ' + name + ' not read again'); return; }
         if (addOf.has(name)) {
-          if (!rigid1 || !v1 || !same(Number(v1[0]), addOf.get(name).weight) || !same(Number(v1[1]), addOf.get(name).type)) nodesWrong.push('element ' + name + ' rigid not added as planned');
+          const w = sourceRow(name);
+          if (!rigid1 || !v1 || v1.length !== 2 || !same(Number(v1[0]), addOf.get(name).weight) || !same(Number(v1[1]), addOf.get(name).type)) nodesWrong.push('element ' + name + ' rigid not added as planned');
+          else if (!w || w.length !== 2 || !same(Number(v1[0]), Number(w[0])) || !same(Number(v1[1]), Number(w[1]))) nodesWrong.push('element ' + name + ' rigid is not SOURCE\'s row');
         } else if (removeOf.has(name)) {
           if (rigid1) nodesWrong.push('element ' + name + ' still rigid');
         } else if (rigid1 !== Number(e.pointers?.rigid || 0) > 0 || JSON.stringify(kept(name, v1)) !== JSON.stringify(kept(name, v0))) nodesWrong.push('element ' + name + ' rigid changed');
