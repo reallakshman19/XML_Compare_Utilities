@@ -25,6 +25,8 @@ export const TRANSFER_FAMILIES = Object.freeze([...ENGINE_TRANSFER_FAMILIES, ...
  * TARGET) is removed, only when the user chooses to remove. The node's value rows (code, stiffness, gap, friction, direction)
  * belong to that one change: a restraint is added or removed whole. A row's group is its pair of node keys. */
 export const RESTRAINT_PRESENCE = 'Restraint presence';
+/** M4d: a rigid only SOURCE has is added, one only TARGET has is removed (only when the user chooses to remove). */
+export const RIGID_PRESENCE = 'Rigid presence';
 export const restraintGroup = (row) => row.sourceKey + '|' + row.targetKey;
 /** Map group -> 'CREATE' (only in SOURCE) or 'DELETE' (only in TARGET), from the report's restraint presence rows. */
 export function restraintStructure(report) {
@@ -39,9 +41,10 @@ export function restraintStructure(report) {
 
 export function transferTickable(row) {
   if (!TRANSFER_FAMILIES.includes(row.family)) return false;
-  // M4a: the restraint presence rows are the add and remove ticks; every other presence row is still not written.
+  // M4a: the restraint presence rows are the add and remove ticks; M4d: the rigid presence rows too. Every other presence row
+  // is still not written.
   if (/presence$/i.test(row.property)) {
-    return row.family === 'Restraints' && row.property === RESTRAINT_PRESENCE
+    return ((row.family === 'Restraints' && row.property === RESTRAINT_PRESENCE) || (row.family === 'Rigids' && row.property === RIGID_PRESENCE))
       && (row.outcome === 'only in SOURCE' || row.outcome === 'only in TARGET');
   }
   // A record row is offered only when it names its TARGET number field (record-spans.js) and the SOURCE number, and the record

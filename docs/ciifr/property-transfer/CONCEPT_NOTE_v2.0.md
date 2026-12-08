@@ -1,8 +1,9 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.1** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.2** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built with this revision.
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built with this revision, on
+synthetic pairs (no public pair has a rigid added or removed).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -11,6 +12,8 @@
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
+| 8 Dec | "Plan step 1" | M4d measured and planned (`step7/mct/M4D-PLAN.md`): no public pair, and no pair CAESAR II wrote, has a rigid added or removed; a rigid is one RIGID row (weight, type code), its element's pointer (ELEMENTS row 13, field 2) is its row number, CONTROL row 2 field 2 is the row count; CAESAR II's own files keep the rows out of element order; no engine route adds or removes a rigid. |
+| 8 Dec | "Build on synthetic" | Built on synthetic pairs (EF-05 and BM2 with rigids added and deleted by the synthetic pair maker), without a pair CAESAR II wrote; the plan's other recommendations: engine change E3 as new engine files only (no existing engine file changed), a new row appended after the last one, SOURCE's weight and type copied, removals only with the remove box. §7.2, §7.4, §7.5. |
 | 7 Dec | "Yes, plan M4b" | M4b measured and planned (`step7/mct/M4B-PLAN.md`): no file CAESAR II wrote has an empty restraint block, and the engine's existing Writer 2 delete, called with only the removals that empty their block, takes every such public block out (its validator passes), so engine change E1 is not needed. |
 | 7 Dec | "Yes, build M4b" | The plan's recommendations: take the block out when the removals empty it; in a transfer that also adds blocks, take out first, then add, then write the values; when it cannot be confirmed, the removal stays an M4a slot clear and says why; removals at a node touching two blocks stay refused. §7.2, §7.4, §7.5. |
 | 7 Dec | "Yes, plan M4c" | M4c measured and planned (`step7/mct/M4C-PLAN.md`): CAESAR II appends a new restraint block after the last one, on the element whose TO node the restraint is at, CONTROL count + 1. |
@@ -501,6 +504,7 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     and the TARGET CNode.
 - **Rigid presence** (Revision 2.3): the engine compares rigid data only when both elements are rigids, so the report
   compares presence itself for every mapped element: a rigid removed or added gives "only in SOURCE" / "only in TARGET".
+  (Revision 4.2) These rows are the rigid ticks of M4d (§7.1, §7.2).
 - **Families the engine could not compare** (Revision 2.3): when the engine marks the restraint or SIF family BLOCKED or
   LIMITED for the two files (e.g. a custody conflict in one file), that family's count says "not compared" with the
   engine's reason, and the reason is the first line of the limitations list, so "0 differences" is never shown for it.
@@ -549,6 +553,9 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   removed whole, and unticking any of its rows holds the others (`RESTRAINT_GROUP_UNTICKED`). Without the remove box,
   those rows are listed `REMOVAL_NOT_CHOSEN`. Every other presence row (bends, rigids, SIF, hangers, ...) is still
   listed, not written.
+- (Revision 4.2, M4d) Rigids: the rigid presence rows are ticks too. A rigid `only in SOURCE` is offered (ticked) as an
+  add; one `only in TARGET` only with the same box, now "remove restraints and rigids only TARGET has" (the count on the
+  box counts both). Without the box, a rigid only TARGET has is listed `REMOVAL_NOT_CHOSEN`, worded as a rigid.
 
 ### 7.2 What is written
 - **M3, existing fields:** the TARGET field already exists and only its value changes.
@@ -688,6 +695,33 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     (5, then 3420 and 3590, then 3410) and node 3379 into a new block, 720 and 3140 still refused; BM2 step10 to source
     579 and 3379 out, 6 new blocks. No output has an empty block. M4a's EF-05 source to supports-edits file is unchanged
     (sha b096c474), as is M4c's EF-05 step10 to source (0058b8f6).
+- (Revision 4.2) **M4d, a rigid added or removed** (`property-transfer/transfer.js` `planRigids`, `carryRigids`; engine
+  change E3, new Writer 2 rule `CII_WRITER_2_RIGID_ADD_DELETE`: `cii-workspace-writer2-rigid-plan.js`, `-write.js`,
+  `-validation.js`; no existing engine file changes; plan `step7/mct/M4D-PLAN.md`):
+  - a rigid only SOURCE has is added on the paired TARGET element: a new RIGID row is written after the last one (CAESAR
+    II's own files keep the rows out of element order, so no other pointer moves), holding SOURCE's weight and type code
+    printed by Writer 1A's number format into TARGET's own last row's layout and line ending (a value that format cannot
+    print exactly is refused, never rounded); the element's rigid pointer (ELEMENTS row 13, field 2) becomes the new row's
+    number; CONTROL's rigid count (row 2, field 2) goes up;
+  - with the remove box, a rigid only TARGET has is removed: its row goes, its element's pointer goes to 0, every rigid
+    pointer above it goes down by one, and the CONTROL count goes down; as many added as removed leaves CONTROL as it was
+    (not a change);
+  - E3 refuses: a TARGET not CII v11; its RIGID section not read exactly (missing, a blank row), its CONTROL count not
+    the row count or not right-justified, element pointers not read exactly, or rigid pointers not exactly 1..N one element
+    each (the whole file); an element added that is already rigid or has a bend (no CAESAR file measured holds both), an
+    element removed that is not rigid, an element listed twice, no row to copy the layout from (per element);
+  - order: rigids first, on a copy of TARGET (they touch no restraint byte); then M4b's blocks taken out and M4c's new
+    blocks on that copy, then the values. The copy is mapped (same node pairs), compared and planned again; it is kept only
+    when E3's validator passes, the audit's changes (at TARGET's byte offsets) give it byte for byte, every row written
+    before is written again and the rows still different are those before less the rigid rows done; otherwise no rigid is
+    written and each says why (`RIGID_NOT_PLANNED`). An element pair that is not one element on each side
+    (`RIGID_ELEMENT_NOT_UNIQUE`) or a SOURCE row that cannot be read (`RIGID_SOURCE_ROW_REQUIRED`) is listed;
+  - a rigid's weight that differs (both rigid) is written by Writer 1B as before (M3a);
+  - measured (synthetic, node): EF-05 with two rigids deleted and two plain elements made rigid in TARGET, SOURCE's two with
+    their own weight and type: 2 added (rows 210, 211), 2 removed (TARGET rows 210, 211), CONTROL 211 as it was, about 11
+    s; without the box, 2 added (rows 212, 213), CONTROL 211 -> 213; BM2 source to a step 10 with one rigid deleted and one
+    added, with restraints: the rigid stage, then M4b's eight blocks in three rounds, then node 3379's new block, then 143
+    rigid weights and the restraint values, proof all green, about 28 s. The files of M4a, M4b and M4c are unchanged.
 - **Never written:** node numbers, coordinates and deltas, topology, OD where Writer 1B protects it (reducers), material ids, units, CONTROL options; also any row whose owner is `your pick` (unpicked), `unticked`, `element only`, `split`, `merged`, `ambiguous` or
   `reversed` without the tick, and restraint rows the pairing held (§6.1).
 
@@ -760,6 +794,16 @@ block's removals only. (Review round 2) CONTROL and each element pointer is one 
 audited as one change, or a part of a block audited as a pointer, fail; each block listed must be owned in TARGET by the
 element listed, and its rows and the audit must name that element too.
 
+(Revision 4.2, M4d) With rigids added or removed, the proof starts from TARGET too: E3's audited changes (at TARGET's byte
+offsets: the CONTROL count unless as many are added as removed, one change per element whose rigid pointer differs between
+TARGET and the copy, each one 13-character integer field, one per row taken out, cut where TARGET's row of the number listed
+starts, and one for the rows appended, at the end of TARGET's RIGID section) applied to TARGET must give exactly the copy;
+the copy's sha must be the one audited and the one the rest of the transfer read; E3's validator is run again on the copy;
+the rigids listed in the plan and in the audit must be the same; the node pairs of the copy's map must be TARGET's. The
+other stages are then proved against the copy. The re-read checks every element against TARGET itself: an element added
+holds SOURCE's weight and type, an element removed is not rigid, every other rigid keeps TARGET's row values (less the
+weight Writer 1B wrote, proved by the re-compare), so a pointer that points at another rigid's row fails.
+
 (Revision 2.8, review round 1) Two more checks: every audited change must belong to a ticked row and to an operation the
 plan applied (`owners`), and every written family must be compared at least as much as before, with the same limits
 (part of the re-compare), so a row cannot pass as "same" by going uncompared. A file whose proof failed is not offered for
@@ -801,6 +845,15 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   ("node 910 on element 909-910 (block 26)", TARGET's block numbers); the audit adds `deletedBlocks` (rule, blocks, rounds with each copy's sha
   and validator, bytes removed, pointers moved) and (review round 2) `blocksKept`: each removal whose emptied block stays,
   node by node, with its code, also when no block is taken out.
+- (Revision 4.2, M4d) A rigid not added or removed says why: `REMOVAL_NOT_CHOSEN` (only TARGET has it, the box is off;
+  worded as a rigid), `RIGID_NOT_PLANNED` (the copy's map, validator, byte replay or re-plan disagreed, or the stage is off),
+  `RIGID_ELEMENT_NOT_UNIQUE`, `RIGID_SOURCE_ROW_REQUIRED`, or E3's own code (`RIGID_E3_V11_REQUIRED`,
+  `..._RIGID_SECTION_INVALID`, `..._CONTROL_COUNT_MISMATCH`, `..._CONTROL_COUNT_NOT_RIGHT_JUSTIFIED`,
+  `..._POINTER_CUSTODY_REQUIRED`, `..._POINTERS_NOT_ONE_PER_ROW`, `..._ROW_TEMPLATE_REQUIRED`, `..._POINTER_OVERFLOW`,
+  `..._ELEMENT_INVALID`, `..._ELEMENT_LISTED_TWICE`, `..._ELEMENT_ALREADY_RIGID`, `..._ELEMENT_NOT_RIGID`,
+  `..._ELEMENT_HAS_BEND`, `..._VALUE_NOT_PRINTED_EXACTLY`), all in words. The result lists each rigid added (for example
+  "element 40-50 (weight 250, type 2, row 210)") and removed ("element 150-160 (row 210)", TARGET's row numbers); the audit adds
+  `rigids` (rule, added, removed, validator, the copy's sha, bytes changed, pointers moved) and names TARGET, not the copy.
 
 ---
 
@@ -960,7 +1013,7 @@ All numbers in the mock-ups below are illustrative. (In the map mock-up, 3150's 
 ```text
 ┌ Transfer ──────────────────────────────────────────────────────────────────────────────────────┐
 │ Families  [✓] Process (4)  [✓] Restraints (3)  [✓] Rigids (1)  [ ] Node names (2)  [ ] SIF (0)   │
-│           [ ] remove what is only in TARGET (M4)                                                │
+│           [ ] remove restraints and rigids only TARGET has (M4a, M4d)                            │
 │ Rows: 8 ticked · 0 unticked · 2 not transferable (see list)                                    │
 │                                                            [ Write new TARGET CII ▶ ]           │
 ├────────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -1010,6 +1063,7 @@ Each step follows the usual cycle:
 | **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
 | **M4a** | (Revision 3.0) Restraints added into, or removed from, the existing restraint blocks of TARGET (engine slot writer, Writer 1B) | XCU `property-transfer/transfer.js`, `report-text.js`, `transfer-view.js` (served copy), page (remove box) | G8 (part) | **Built 6 Dec**: proof on EF-05 source/supports-edits/step10 and BM2 source/step10, both ways; CAESAR II check open (§12.6). Next: M4c new restraint block (engine change E2, Owner's word) |
 | **M4c** | (Revision 4.0) A restraint added where TARGET has no restraint block: the engine appends a new, empty block (E2), then Writer 1B fills it | XCU engine (new): `cii-workspace-writer2-restraint-block-append-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `transfer-view.js` (served copy) | G8 (restraints) | **Built 7 Dec**: proof on EF-05 step10/supports-edits to source and BM2 both ways; CAESAR II check before merge (§12.6) |
+| **M4d** | (Revision 4.2) A rigid added (a new RIGID row after the last one, SOURCE's weight and type) or removed (with the remove box; later rigids renumbered): engine change E3 | XCU engine (new): `cii-workspace-writer2-rigid-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `report-text.js`, `synthetic-pair.js` (RIGID), `transfer-view.js` (served copy), page (box and intro) | G8 (rigids) | **Built 8 Dec** on synthetic EF-05 and BM2 pairs (no public pair has one): proof all green; CAESAR II check before merge (§12.6) |
 | **M4b** | (Revision 4.1) A removal that empties its restraint block takes the block out (the engine's existing Writer 2 delete, as it is) | XCU `property-transfer/transfer.js`, `transfer-view.js` (served copy), page intro | G8 (restraints) | **Built 7 Dec**: proof on EF-05 and BM2, both ways, with M4c; CAESAR II check before merge (§12.6) |
 
 ---
@@ -1079,6 +1133,15 @@ Each step follows the usual cycle:
   (Review round 2) The rounds limit keeping an engine code; `blocksKept` in the audit; and, failing the proof, a pointer
   audited as moved that did not move, two moves audited as one change, and a block named as another element's (in the
   plan, its rows and the audit; in the audit alone; in the rows alone).
+  (Revision 4.2, M4d) Engine (E3, `cii-workspace-writer2-rigid.test.mjs`): the plan's rows, pointers and CONTROL on EF-05;
+  each element refusal and each whole-file refusal (v14, CONTROL count, CONTROL not right-justified, two elements on one
+  row, no row to copy); the write's four kinds of change line by line and read again; as many added as removed (no CONTROL
+  change); BM2; the writer's sha and plan checks; the validator failing on a stray byte in a kept row, a new row, a new
+  row's line ending, CONTROL, a pointer, another line, and the writer's lists. Transfer (`ciifr-property-transfer-m4d.test.mjs`):
+  the synthetic EF-05 pair with and without the box, the stage off, a bend refused, BM2 with restraints (the stage order),
+  each line read again by the engine, the proof's tampers (a pointer audited as another value, as two changes, or left
+  out; another copy's sha; the writer's plan naming another element; an added rigid's values; the plan and the audit
+  disagreeing; a removal at another row; no stage given; an untouched rigid changed), the screen's ticks and words.
 
 ### 12.3 Deliberate breaks (each must make a test fail)
 - Rule (b) off.
@@ -1109,6 +1172,13 @@ Each step follows the usual cycle:
   cuts; a per-block refusal keeping every block; the rounds limit not worded; a pointer to 0 owned by every round.
 - (Revision 4.1, review round 2) M4b: a block kept before tried again; the codes of blocks kept not in the audit; the
   change fields, the owners in TARGET, the audit's blocks or the rows' element not checked; TARGET's codes without the code.
+
+- (Revision 4.2) M4d: E3 adds a row in element order, or anywhere but the end; a removal leaves its row, or moves no
+  pointer above it, or moves those below too; CONTROL not moved, moved when as many are added as removed, or moved by
+  one whatever the count; a value rounded; a bend or an already rigid element accepted; the validator blind to a kept row,
+  to the line ending or to another pointer; the transfer's adds from TARGET's row, or its removals without the box; the
+  stage after M4b; the copy not checked against the audit or its validator; the proof's cut, append, owner, re-read or
+  sha checks off.
 
 ### 12.4 Browser (local copy, then live Pages)
 - The tab opens; the other six tabs are unchanged.
@@ -1169,10 +1239,21 @@ Each step follows the usual cycle:
 12. (Revision 4.0) **Time.** A transfer with new blocks compares the copy again before writing: EF-05 step10 to source about
     23 s in node (about 10 s without new blocks). (Revision 4.1) Each round of blocks taken out compares a copy again too:
     EF-05 source to step10 about 19 s, BM2 source to step10 (3 rounds and a new block) about 21 s in node.
+13. (Revision 4.2) **Rigids on synthetic pairs only.** No public pair, and no pair CAESAR II wrote, has a rigid added or
+    removed, so M4d is built and proved on pairs the synthetic maker made in CAESAR II's layout. A new row goes after the
+    last one, as CAESAR II's own files keep rows out of element order, and an added rigid's type code is SOURCE's as it is
+    (0-4 in every file measured). Whether CAESAR II reads such a file as expected is the Owner's check (§12.6), with the
+    M4d pack. An element with a bend is never made rigid (no CAESAR file measured holds both). A transfer with rigids
+    compares a copy again before the other stages: the synthetic EF-05 pair about 11 s in node.
 
 ---
 
 ## 14. Change log
+- **4.2 (8 Dec 2026, M4d):** a rigid only SOURCE has is added (a new row after the last, SOURCE's weight and type) and, with
+  the remove box, one only TARGET has is removed (later rigids renumbered), by engine change E3 (a new Writer 2 rule and
+  three new engine files; no existing engine file changed), first, on a copy of TARGET (§7.1, §7.2); the proof proves E3's
+  changes against TARGET, re-runs its validator, and checks each rigid against TARGET (§7.4); new codes, the box's new name
+  and the result lines (§7.5, §10.5); M4d in §11; tests and breaks (§12.2, §12.3); risk 13 (§13).
 - **4.1 (7 Dec 2026, M4b):** a removal that empties its restraint block takes the block out, with the engine's existing
   Writer 2 delete (no engine change; E1 not needed), in rounds, before M4c's new blocks (§7.2); the proof proves the
   delete's changes against TARGET, re-runs its validator per round, and checks the block count and every restraint not

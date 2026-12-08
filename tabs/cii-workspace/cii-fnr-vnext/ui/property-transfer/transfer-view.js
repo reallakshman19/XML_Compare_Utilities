@@ -18,10 +18,11 @@ const TARGET_NOT_EXACT = (code) => 'TARGET could not be read exactly enough to t
 export const REASON_TEXT = Object.freeze({
   UNTICKED: 'unticked', RESTRAINT_GROUP_UNTICKED: 'another row of this restraint was unticked (a restraint is written whole)',
   NO_WRITER_FAMILY: 'this family is compared, not written, in this step', GEOMETRY_NEVER_WRITTEN: 'geometry is never written',
-  ONLY_IN_TARGET_M4: 'removing what is only in TARGET comes in a later step (restraints: tick "remove restraints only TARGET has")',
+  ONLY_IN_TARGET_M4: 'removing what is only in TARGET comes in a later step (restraints and rigids: tick "remove restraints '
+    + 'and rigids only TARGET has")',
   STRUCTURAL_M4: 'adds or removes a record (a later M4 step)',
   // M4a: restraints added into, or removed from, TARGET's existing restraint blocks (the engine's codes, in words)
-  REMOVAL_NOT_CHOSEN: 'only TARGET has this restraint: tick "remove restraints only TARGET has" to remove it',
+  REMOVAL_NOT_CHOSEN: 'only TARGET has this restraint: tick "remove restraints and rigids only TARGET has" to remove it',
   RESTRAINT_SLOT_MUTATION_AUTHORITY_REQUIRED: 'the engine did not qualify adding or removing this restraint',
   RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET has no single restraint block at this node to hold it',
   RESTRAINT_TARGET_FREE_SLOT_REQUIRED: 'the restraint block at this node in TARGET has no free slot',
@@ -79,6 +80,26 @@ export const REASON_TEXT = Object.freeze({
   WRITER_2_RESTRAINT_DELETE_UNIQUE_OWNER_REQUIRED: 'no single TARGET element owns the block, so it stays, empty',
   WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE: 'the block has a TAG or GUID, so it stays, empty',
   WRITER_2_RESTRAINT_BLOCK_STILL_OCCUPIED: 'the block still holds another restraint, so it stays',
+  // M4d: a rigid added or removed (engine rule CII_WRITER_2_RIGID_ADD_DELETE, change E3), the engine's refusals in words
+  RIGID_NOT_PLANNED: 'the rigid could not be added or removed on a copy of TARGET (the map, the check or the plan again '
+    + 'disagreed), so it is not written',
+  RIGID_ELEMENT_NOT_UNIQUE: 'the element pair of this rigid is not one element on each side, so it is not written',
+  RIGID_SOURCE_ROW_REQUIRED: 'SOURCE\'s rigid row (weight and type) cannot be read, so the rigid is not added',
+  RIGID_E3_V11_REQUIRED: 'a rigid is added or removed only in a CII v11 TARGET',
+  RIGID_E3_RIGID_SECTION_INVALID: 'TARGET\'s rigid section cannot be read exactly (missing, or a blank row), so no rigid is changed',
+  RIGID_E3_CONTROL_COUNT_MISMATCH: 'TARGET\'s rigid count (CONTROL) does not match its rigid section, so no rigid is changed',
+  RIGID_E3_CONTROL_COUNT_NOT_RIGHT_JUSTIFIED: 'TARGET\'s rigid count (CONTROL) is not written in its field the way CAESAR II '
+    + 'writes it (right-justified), so no rigid is changed',
+  RIGID_E3_POINTER_CUSTODY_REQUIRED: 'TARGET\'s element rows cannot be read exactly enough to change a rigid',
+  RIGID_E3_POINTERS_NOT_ONE_PER_ROW: 'TARGET\'s rigid rows are not one per rigid element, so no rigid is changed',
+  RIGID_E3_ROW_TEMPLATE_REQUIRED: 'TARGET has no rigid row to copy a new row\'s layout from',
+  RIGID_E3_POINTER_OVERFLOW: 'the new rigid row number would not fit its field',
+  RIGID_E3_ELEMENT_INVALID: 'the TARGET element was not found',
+  RIGID_E3_ELEMENT_LISTED_TWICE: 'this element is both added and removed in this transfer',
+  RIGID_E3_ELEMENT_ALREADY_RIGID: 'the TARGET element is already rigid',
+  RIGID_E3_ELEMENT_NOT_RIGID: 'the TARGET element is not rigid',
+  RIGID_E3_ELEMENT_HAS_BEND: 'the TARGET element has a bend, and no CAESAR file holds a rigid with a bend, so it is not made rigid',
+  RIGID_E3_VALUE_NOT_PRINTED_EXACTLY: 'the SOURCE weight or type has more digits than the rigid row can hold exactly',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
@@ -92,14 +113,18 @@ export const REASON_TEXT = Object.freeze({
   RECORD_TARGET_NUMBERS_TOUCH: 'in TARGET this number touches the one before it (as CAESAR writes some v14 rows); a space would '
     + 'change how the CII Workspace reads the record (note 13.8)',
 });
+// M4d: a rigid only TARGET has, not removed because the box is off, reads as a rigid.
+export const RIGID_REMOVAL_TEXT = Object.freeze({
+  REMOVAL_NOT_CHOSEN: 'only TARGET has this rigid: tick "remove restraints and rigids only TARGET has" to remove it',
+});
 // A refused removal reads as a removal, not as an add that needs a new block (M4a review round 1, N1).
 export const REMOVAL_REASON_TEXT = Object.freeze({
   RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET\'s restraint here is not in one single block the engine '
     + 'can clear, so it is not removed',
 });
 const writer2Text = (c) => (/^WRITER_2_RESTRAINT_/.test(c) ? 'the engine could not confirm taking the block out (' + c + '), so it stays, empty' : c);
-export const reasonText = (code, slot = null) => (code ? String(code).split(', ')
-  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || REASON_TEXT[c] || writer2Text(c)).join('; ') : '');
+export const reasonText = (code, slot = null, rigid = null) => (code ? String(code).split(', ')
+  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || (rigid === 'REMOVE' && RIGID_REMOVAL_TEXT[c]) || REASON_TEXT[c] || writer2Text(c)).join('; ') : '');
 
 /** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. reportApi: mountCiifrReport's result. */
 /** A writer refusal in words (review round 1, N13): a value the writer cannot print exactly is named; the code is kept. */
@@ -125,7 +150,8 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
   const area = panel?.querySelector?.('[data-ct]');
   if (!area || !mapApi?.pair || !reportApi?.onReport) return { getState: () => ({ mounted: false }) };
   const $ = (s) => area.querySelector(s);
-  // removal: the keys of the rows of restraints only TARGET has (M4a); they show, and are sent, only with the remove box on.
+  // removal: the keys of the rows of restraints (M4a) and rigids (M4d) only TARGET has; they show, and are sent, only with the
+  // remove box on.
   const state = { report: null, pair: null, keys: [], ticks: new Map(), removal: new Set(), result: null, run: 0, worker: null,
     job: null, lib: null, busy: false };
   const removeOn = () => Boolean($('[data-ct-remove]')?.checked);
@@ -149,6 +175,7 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       const structure = L.restraintStructure(report);
       report.rows.forEach((row, i) => {
         if (row.family === 'Restraints' && structure.get(L.restraintGroup(row)) === 'DELETE') state.removal.add(state.keys[i]);
+        if (row.family === 'Rigids' && row.property === L.RIGID_PRESENCE && row.outcome === 'only in TARGET') state.removal.add(state.keys[i]);
       });
     }
     status(report ? 'Pick the families to write, untick any row, then press Write. SOURCE and TARGET are never changed.'
@@ -266,7 +293,8 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       const n = report ? report.rows.filter((r, i) => r.family === b.value && offered(state.keys[i])).length : 0;
       b.closest('label').querySelector('[data-ct-n]').textContent = String(n);
     }
-    const removable = report ? report.rows.filter((r, i) => state.removal.has(state.keys[i]) && r.property === 'Restraint presence').length : 0;
+    const removable = report ? report.rows.filter((r, i) => state.removal.has(state.keys[i])
+      && (r.property === 'Restraint presence' || r.property === 'Rigid presence')).length : 0;
     const removeN = $('[data-ct-remove-n]');
     if (removeN) removeN.textContent = String(removable);
     $('[data-ct-write]').disabled = !report || state.busy;
@@ -332,6 +360,16 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
         lines.push('Removed by clearing the slot, block kept: ' + kept.slice(0, 12).map(([k, why]) => k + ' (' + reasonText(why) + ')').join(', ')
           + (kept.length > 12 ? ', and ' + (kept.length - 12) + ' more' : ''));
       }
+      // M4d: the rigids the engine added (SOURCE's weight and type, a new row at the end) and removed (later rigids renumbered).
+      const added = r.audit.rigids?.added || [], removed = r.audit.rigids?.removed || [];
+      if (added.length) {
+        lines.push('Rigid(s) added: ' + added.slice(0, 12).map((a) => 'element ' + a.element + ' (weight ' + a.weight + ', type ' + a.type
+          + ', row ' + a.pointer + ')').join(', ') + (added.length > 12 ? ', and ' + (added.length - 12) + ' more (in the audit)' : ''));
+      }
+      if (removed.length) {
+        lines.push('Rigid(s) removed (later rigids renumbered): ' + removed.slice(0, 12).map((x) => 'element ' + x.element + ' (row ' + x.pointer + ')')
+          .join(', ') + (removed.length > 12 ? ', and ' + (removed.length - 12) + ' more (in the audit)' : ''));
+      }
       for (const c of r.proof.checks) lines.push((c.ok ? '✔ ' : '✘ ') + c.text);
       if (!bytes) lines.push('✘ byte check missing');
       if (!r.proof.ok) lines.push('The proof failed: the CII download is off. Download the audit JSON to see why.');
@@ -343,7 +381,7 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     body.replaceChildren();
     for (const x of notRows.slice(0, LIST_LIMIT)) {
       const tr = document.createElement('tr');
-      for (const v of [x.sourceKey, x.targetKey, x.family, x.property, x.sourceValue, x.targetValue, reasonText(x.reason, x.slot)]) cell(tr, v);
+      for (const v of [x.sourceKey, x.targetKey, x.family, x.property, x.sourceValue, x.targetValue, reasonText(x.reason, x.slot, x.rigid)]) cell(tr, v);
       body.append(tr);
     }
   }
