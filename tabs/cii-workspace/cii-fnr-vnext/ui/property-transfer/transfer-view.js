@@ -10,7 +10,11 @@ const SIF_AUTHORITY = 'ENGINEER_ATTESTED_SAME_ACTIVE_PIPING_CODE';
 // Every tickable row is shown (review round 1, S2: a row the user cannot see must never be written). The list of rows not
 // transferred shows the first LIST_LIMIT; the CSV has them all.
 const LIST_LIMIT = 500;
-// Plain words for the reasons transfer.js gives (§7.5); an engine code is shown as it is.
+// M4b (review round 1, N6): the engine's Writer 2 delete refusing because TARGET is not read exactly enough to take a block out
+// (review round 2, N3: with the code, which says which check refused).
+const TARGET_NOT_EXACT = (code) => 'TARGET could not be read exactly enough to take a block out (' + code + '), so it stays, empty';
+// Plain words for the reasons transfer.js gives (§7.5); an engine code is shown as it is, except the engine's other Writer 2
+// delete refusals (WRITER_2_RESTRAINT_...), which keep their code in a sentence (review round 1, N6).
 export const REASON_TEXT = Object.freeze({
   UNTICKED: 'unticked', RESTRAINT_GROUP_UNTICKED: 'another row of this restraint was unticked (a restraint is written whole)',
   NO_WRITER_FAMILY: 'this family is compared, not written, in this step', GEOMETRY_NEVER_WRITTEN: 'geometry is never written',
@@ -58,6 +62,23 @@ export const REASON_TEXT = Object.freeze({
   RESTRAINT_NEW_BLOCK_NEXT_ROUND: 'a new block here would make another restraint of this transfer unclear: write, compare the '
     + 'new file again, then add this one',
   RESTRAINT_NEW_BLOCK_NOT_PLANNED: 'the new restraint block could not be confirmed on a copy of TARGET, so none is added',
+  // M4b: why a removal that empties its restraint block only clears its slot (the engine's Writer 2 delete codes, in words)
+  RESTRAINT_BLOCK_KEPT_FOR_ADD: 'a restraint added in this transfer goes into the same block, so the block stays',
+  RESTRAINT_BLOCK_DELETE_NOT_PLANNED: 'taking the emptied block out could not be confirmed on a copy of TARGET, so it stays, empty',
+  RESTRAINT_BLOCK_DELETE_NEXT_ROUND: 'this block was emptied only after the last round this transfer runs: the slot is cleared '
+    + 'and the block stays, empty; write, compare the new file again, then remove it',
+  ...Object.fromEntries(['WRITER_2_RESTRAINT_TARGET0_SHA256_MISMATCH', 'WRITER_2_RESTRAINT_TARGET0_BYTE_CUSTODY_REQUIRED',
+    'WRITER_2_RESTRAINT_TARGET0_BYTE_LENGTH_MISMATCH', 'WRITER_2_RESTRAINT_24_ROW_PHYSICAL_CUSTODY_REQUIRED'].map((c) => [c, TARGET_NOT_EXACT(c)])),
+  WRITER_2_RESTRAINT_V11_LAYOUT_REQUIRED: 'a restraint block is taken out only in a CII v11 TARGET, so it stays, empty',
+  WRITER_2_RESTRAINT_CONTROL_BLOCK_COUNT_MISMATCH: 'TARGET\'s restraint block count (CONTROL) does not match its restraint '
+    + 'section, so the block stays, empty',
+  WRITER_2_RESTRAINT_SECTION_ROW_COUNT_NOT_MULTIPLE_OF_24: 'TARGET\'s restraint section is not in whole 24-row blocks, so the '
+    + 'block stays, empty',
+  WRITER_2_RESTRAINT_SHARED_POINTER_ALIAS_UNQUALIFIED: 'two TARGET elements point at one restraint block, so no block is taken '
+    + 'out; it stays, empty',
+  WRITER_2_RESTRAINT_DELETE_UNIQUE_OWNER_REQUIRED: 'no single TARGET element owns the block, so it stays, empty',
+  WRITER_2_RESTRAINT_BLOCK_METADATA_RESIDUE: 'the block has a TAG or GUID, so it stays, empty',
+  WRITER_2_RESTRAINT_BLOCK_STILL_OCCUPIED: 'the block still holds another restraint, so it stays',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
@@ -76,8 +97,9 @@ export const REMOVAL_REASON_TEXT = Object.freeze({
   RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED: 'TARGET\'s restraint here is not in one single block the engine '
     + 'can clear, so it is not removed',
 });
+const writer2Text = (c) => (/^WRITER_2_RESTRAINT_/.test(c) ? 'the engine could not confirm taking the block out (' + c + '), so it stays, empty' : c);
 export const reasonText = (code, slot = null) => (code ? String(code).split(', ')
-  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || REASON_TEXT[c] || c).join('; ') : '');
+  .map((c) => (slot === 'DELETE' && REMOVAL_REASON_TEXT[c]) || REASON_TEXT[c] || writer2Text(c)).join('; ') : '');
 
 /** options (for embedders and tests): { workerSilenceMs, createWorker(url) }. reportApi: mountCiifrReport's result. */
 /** A writer refusal in words (review round 1, N13): a value the writer cannot print exactly is named; the code is kept. */
@@ -297,6 +319,18 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
       if (blocks.length) {
         lines.push('New restraint block(s): ' + blocks.slice(0, 12).map((b) => 'node ' + b.node + ' on element ' + b.element
           + ' (block ' + b.pointer + ')').join(', ') + (blocks.length > 12 ? ', and ' + (blocks.length - 12) + ' more (in the audit)' : ''));
+      }
+      // M4b: the restraint blocks the removals emptied, taken out (TARGET's block numbers; the later blocks are renumbered),
+      // and each removal whose block stays, with why.
+      const gone = r.audit.deletedBlocks?.blocks || [];
+      if (gone.length) {
+        lines.push('Restraint block(s) taken out (later blocks renumbered): ' + gone.slice(0, 12).map((b) => 'node ' + b.nodes.join(' and ')
+          + ' on element ' + b.element + ' (block ' + b.pointer + ')').join(', ') + (gone.length > 12 ? ', and ' + (gone.length - 12) + ' more (in the audit)' : ''));
+      }
+      const kept = [...new Map(r.rows.filter((x) => x.state === 'WRITE' && x.blockKept).map((x) => [x.targetKey, x.blockKept])).entries()];
+      if (kept.length) {
+        lines.push('Removed by clearing the slot, block kept: ' + kept.slice(0, 12).map(([k, why]) => k + ' (' + reasonText(why) + ')').join(', ')
+          + (kept.length > 12 ? ', and ' + (kept.length - 12) + ' more' : ''));
       }
       for (const c of r.proof.checks) lines.push((c.ok ? '✔ ' : '✘ ') + c.text);
       if (!bytes) lines.push('✘ byte check missing');
