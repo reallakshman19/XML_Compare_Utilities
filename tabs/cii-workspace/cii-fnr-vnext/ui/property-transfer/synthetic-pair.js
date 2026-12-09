@@ -11,7 +11,7 @@
  *                                               aux:true also the bend, displacement, force, equipment, nozzle and
  *                                               hanger node fields)
  *   { kind:'REVERSE_ELEMENT', element }         stores the element TO->FROM (ends swapped, delta negated)
- * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT, EQUIPMNT):
+ * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT, EQUIPMNT, RIGID):
  *   { kind:'AUX_RECORD_FIELD', section, element, row, field, value }  a field of the record the element points to
  *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
  *   { kind:'AUX_POINTER_SWAP', section, a, b }   swaps two elements' pointers and their records (content per element kept)
@@ -39,6 +39,8 @@ const AUX = Object.freeze({
   FORCMNT: { rows: { 11: 20, 14: 20 }, pointerRow: 12, pointerField: 5, control: [1, 5], nodeFields: [[0, 0], [10, 0]] },
   // Equipment (note §6.2.4): 6 rows of 6, 6, 5, 6, 6, 5 numbers; value 1 is the node.
   EQUIPMNT: { rows: { 11: 6 }, pointerRow: 14, pointerField: 2, control: [3, 0], nodeFields: [[0, 0]] },
+  // Rigids (M4d): one row per rigid (weight, type code); the pointer is ELEMENTS row 13 field 2, the count CONTROL row 2 field 2.
+  RIGID: { rows: 1, pointerRow: 12, pointerField: 1, control: [1, 1], nodeFields: [] },
 });
 // MISCEL_1 (note §6.2.4), written down here on its own: per nozzle 4 rows (6, 6, 4, 4; the node first); with hangers the
 // 2 default rows, IHGRNODE packed 6 a row, per hanger HGRDAT (6, 5) + TAG + GUID, IHGRFREE (4) per hanger, then IHGRNUM,

@@ -9,6 +9,10 @@
  * removals empty a whole block, the engine's own Writer 2 delete (CII_WRITER_2_RESTRAINT_BLOCK_DELETE_COMPACTION_PLAN, as it
  * is: no engine change) first takes that block out of a copy of TARGET, renumbers the later blocks and lowers CONTROL, so no
  * empty block is left, as in every file CAESAR II writes (M4b, planBlockDeletes; then M4c on that copy, then the values).
+ * A rigid only SOURCE has (or, when the user chooses to remove, only TARGET has) is added (removed) first of all, into a copy
+ * of TARGET, by the engine's Writer 2 rule CII_WRITER_2_RIGID_ADD_DELETE (change E3): a RIGID row appended with SOURCE's weight
+ * and type and the element's pointer set (or the row taken out, the element's pointer to 0, later rigid pointers down by one),
+ * and CONTROL's rigid count moved (M4d, planRigids); every later stage reads that copy.
  * SOURCE and TARGET bytes are never modified. Pure (no DOM): runs in transfer-worker.js or on the page.
  *
  * Chain (survey D:/t/m3a-measure/SURVEY.md §1-2; engine unchanged):
@@ -42,6 +46,9 @@ import { intakeCiiWorkspaceDocument } from '../../../cii-workspace-intake.js';
 import { buildCiiWriter2RestraintDeleteCompactionPlan, CII_WRITER_2_RESTRAINT_DELETE_COMPACTION_POLICY } from '../../../cii-workspace-writer2-restraint-delete-compaction-plan.js';
 import { applyCiiWriter2RestraintDeleteCompaction } from '../../../cii-workspace-writer2-restraint-delete-write.js';
 import { validateCiiWriter2RestraintDeleteCompaction } from '../../../cii-workspace-writer2-restraint-delete-validation.js';
+import { buildCiiWriter2RigidPlan, CII_WRITER_2_RIGID_POLICY } from '../../../cii-workspace-writer2-rigid-plan.js';
+import { applyCiiWriter2Rigid, RIGID_E3_CHANGES } from '../../../cii-workspace-writer2-rigid-write.js';
+import { validateCiiWriter2Rigid } from '../../../cii-workspace-writer2-rigid-validation.js';
 
 // The families M3a can write (note §7.2, existing fields) and the row keys live in report-text.js (loaded on the page too).
 export { transferRowKeys, TRANSFER_FAMILIES };
@@ -72,6 +79,12 @@ export const NOT_TRANSFERRED = Object.freeze({
   RESTRAINT_BLOCK_KEPT_FOR_ADD: 'RESTRAINT_BLOCK_KEPT_FOR_ADD',
   RESTRAINT_BLOCK_DELETE_NOT_PLANNED: 'RESTRAINT_BLOCK_DELETE_NOT_PLANNED',
   RESTRAINT_BLOCK_DELETE_NEXT_ROUND: 'RESTRAINT_BLOCK_DELETE_NEXT_ROUND',
+  // M4d: a rigid added or removed (its presence row) waits for the rigid stage; it stays so when the stage could not confirm
+  // it on a copy of TARGET (the map, the validator or the re-plan disagreed), or the TARGET element is not one element. The
+  // engine's own E3 refusals (RIGID_E3_...) keep their codes.
+  RIGID_NOT_PLANNED: 'RIGID_NOT_PLANNED',
+  RIGID_ELEMENT_NOT_UNIQUE: 'RIGID_ELEMENT_NOT_UNIQUE',
+  RIGID_SOURCE_ROW_REQUIRED: 'RIGID_SOURCE_ROW_REQUIRED',
   STRUCTURAL_M4: 'STRUCTURAL_M4',                           // presence rows and structural operations (new/removed records)
   HELD_PAIRING: 'HELD_PAIRING',                             // the report held the row (§6.1, §6.2.3)
   NOT_MAPPED: 'NOT_MAPPED',
@@ -102,6 +115,11 @@ const NEW_BLOCK_FIELDS = Object.freeze(['CONTROL_RESTRAINT_BLOCK_COUNT', 'ELEMEN
 export const BLOCK_DELETE_RULE = CII_WRITER_2_RESTRAINT_DELETE_COMPACTION_POLICY;
 const BLOCK_DELETE_FIELDS = Object.freeze(['CONTROL_RESTRAINT_BLOCK_COUNT', 'ELEMENT_RESTRAINT_POINTER', 'RESTRAINT_BLOCK_REMOVED']);
 export const BLOCK_DELETE_ID = 'block-delete:';
+/** M4d: the engine rule (E3) that adds and removes rigids, and the operation id of a rigid row it writes (RIGID_ID + row key). */
+export const RIGID_RULE = CII_WRITER_2_RIGID_POLICY;
+export const RIGID_ID = 'rigid:';
+const RIGID_PRESENCE = 'Rigid presence';
+const stripElementId = (id) => String(id || '').replace(/^E\d+:/, '');
 // The engine words that refusal with its policy's code too (no slot authority for a blocked slot plan).
 const SLOT_AUTHORITY_REQUIRED = 'RESTRAINT_SLOT_MUTATION_AUTHORITY_REQUIRED';
 export const noSingleBlock = (reason) => {
@@ -182,6 +200,16 @@ export function planTransfer(context, report, picks = {}) {
     if (!TRANSFER_FAMILIES.includes(row.family)) return listed(NOT_TRANSFERRED.NO_WRITER_FAMILY);
     if (row.outcome === OUTCOME.HELD) return listed(NOT_TRANSFERRED.HELD_PAIRING);
     if (row.outcome === OUTCOME.NOT_MAPPED) return listed(NOT_TRANSFERRED.NOT_MAPPED);
+    // M4d: a rigid added (only in SOURCE) or removed (only in TARGET) is written by the rigid stage (planRigids, E3) before any
+    // other write; here it is only ticked or not, and waits for that stage.
+    const rigid = row.family === 'Rigids' && row.property === RIGID_PRESENCE
+      ? ({ [OUTCOME.ONLY_SOURCE]: 'ADD', [OUTCOME.ONLY_TARGET]: 'REMOVE' })[row.outcome] || null : null;
+    if (rigid) {
+      if (rigid === 'REMOVE' && !removeTargetOnly) return { ...listed(NOT_TRANSFERRED.REMOVAL_NOT_CHOSEN), rigid };
+      if (/^reversed/.test(row.mapStatus || '') && !tickReversed.has(key)) return listed(NOT_TRANSFERRED.OWNER_REVERSED_NOT_TICKED);
+      if (untick.has(key) || (tick && !tick.has(key))) return listed(NOT_TRANSFERRED.UNTICKED);
+      return { ...listed(NOT_TRANSFERRED.RIGID_NOT_PLANNED), rigid };
+    }
     // M4a: a row of a restraint added (only in SOURCE) or removed (only in TARGET): its presence row or one of its value rows.
     const slot = row.family === 'Restraints' ? structure.get(restraintGroup(row)) || null : null;
     if (slot === 'DELETE' && !removeTargetOnly) return listed(NOT_TRANSFERRED.REMOVAL_NOT_CHOSEN);
@@ -398,17 +426,20 @@ function replayChanges(text, changes) {
  * compared and planned again, and the removals done are carried into that plan (carryBlockDeletes). A block taken out can let
  * another removal through (its node no longer touches two blocks); when that one empties its block too, the same is done again
  * on the copy (at most 6 rounds). A round is kept only when the engine plans exactly its blocks, its validator passes on the
- * copy, the audit's changes (all rounds, at TARGET's byte offsets) give the copy byte for byte, every row the plan before wrote
+ * copy, the audit's changes (all rounds, at the byte offsets of the file this stage read: TARGET, or M4d's copy when rigids
+ * were added or removed first) give the copy byte for byte, every row the plan before wrote
  * is written again, and the rows still different are those before less the removals done; otherwise that round's removals
  * stay slot CLEARs and say why (`kept`). picks.blockDelete === false keeps M4a (tests).
  * input: as planTransfer, plus progress. output: { context, report, planned, deleted, kept }: the last copy's context, report
  * and plan, or the first ones (deleted null); kept: Map(row key -> why the block stays). deleted: { rounds: [{ scope, write
  * (the engine's result), validation, bytes, sha256, pointers (its blocks, in the numbers of the file it read) }], bytes,
  * sha256, document (the last copy's), target (TARGET's name and sha256), blocks: [{ pointer (TARGET's number), nodes, element,
- * round }], rows (the removal rows carried), changes (the audit's: every round, at TARGET's byte offsets) }.
+ * round }], rows (the removal rows carried), changes (the audit's: every round, at the byte offsets of the file this stage
+ * read: TARGET, or M4d's copy) }.
  */
-export async function planBlockDeletes(context, report, picks = {}, progress = () => {}) {
-  const planned0 = planTransfer(context, report, picks);
+export async function planBlockDeletes(context, report, picks = {}, progress = () => {}, first = null) {
+  // M4d: on the rigid stage's copy, the plan already made there (`first`) is the first plan.
+  const planned0 = first || planTransfer(context, report, picks);
   const kept = new Map();
   const none = { context, report, planned: planned0, deleted: null, kept };
   if (picks.removeTargetOnly !== true || picks.blockDelete === false) return none;
@@ -580,6 +611,135 @@ async function blockDeleteRound({ context, report, planned: planned0 }, picks, k
   }
 }
 
+/**
+ * M4d: the plan with the rigids added and removed (engine change E3), made first of all, on TARGET. Each ticked rigid presence
+ * row names one element pair (the correspondence row the report made it from): a rigid only SOURCE has is added to the TARGET
+ * element with SOURCE's row (weight and type); one only TARGET has (with "remove what is only in TARGET") is removed. E3 writes
+ * a copy of TARGET; the copy is mapped (the same node pairs), compared and planned again, and the rows done are carried into
+ * the transfer (carryRigids). The copy is kept only when E3's validator passes on it, the audit's changes (at TARGET's byte
+ * offsets) give it byte for byte, every row the plan on TARGET wrote is written again, and the rows still different are those
+ * before less the rigid rows done; otherwise no rigid is written and each says why (`kept`). picks.rigids === false: no stage
+ * (tests). input: as planTransfer, plus progress. output: { context, report, planned, rigids, kept }: the copy's context,
+ * report and plan, or TARGET's (rigids null; planned null when no rigid row differs); rigids: { write (E3's result),
+ * validation, bytes, sha256, target (TARGET's name and sha256), context, report, adds: [{ element, pointer, weight, type }],
+ * removes: [{ element, pointer }], rows (the rigid rows carried), changes (the audit's, at TARGET's byte offsets), operations }.
+ */
+export async function planRigids(context, report, picks = {}, progress = () => {}) {
+  const kept = new Map();
+  const none = { context, report, planned: null, rigids: null, kept };
+  const differs = report.rows.some((r) => r.family === 'Rigids' && r.property === RIGID_PRESENCE
+    && (r.outcome === OUTCOME.ONLY_SOURCE || r.outcome === OUTCOME.ONLY_TARGET));
+  if (!differs || picks.rigids === false) return none;
+  const planned0 = planTransfer(context, report, picks);
+  const at0 = { ...none, planned: planned0 };
+  const asked = planned0.rows.filter((r) => r.rigid && r.reason === NOT_TRANSFERRED.RIGID_NOT_PLANNED);
+  if (!asked.length) return at0;
+  const keepAll = (why, rows = asked) => { for (const r of rows) kept.set(r.key, why); return at0; };
+  try {
+    progress('adding and removing rigids');
+    // Each row's element pair: the one correspondence row whose two elements the row names.
+    const sEdge = new Map(context.sourceGraph.edges.map((e) => [e.elementId, e])), tEdge = new Map(context.targetGraph.edges.map((e) => [e.elementId, e]));
+    const sElements = context.sourceDocument?.auxiliaryEvidence?.elements || {};
+    const byIndex = new Map(), adds = [], removes = [];
+    for (const r of asked) {
+      const pairs = context.correspondence.elementRows.filter((c) => (c.targetElementIds || []).length === 1
+        && stripElementId(c.sourceElementId) + ' rigid' === r.row.sourceKey && stripElementId(c.targetElementIds[0]) + ' rigid' === r.row.targetKey);
+      const s = pairs.length === 1 ? sEdge.get(pairs[0].sourceElementId) : null, t = pairs.length === 1 ? tEdge.get(pairs[0].targetElementIds[0]) : null;
+      const index = Number(t?.parsedElementIndex);
+      if (!s || !t || !Number.isSafeInteger(index) || byIndex.has(index)) { kept.set(r.key, NOT_TRANSFERRED.RIGID_ELEMENT_NOT_UNIQUE); continue; }
+      if (r.rigid === 'ADD') {
+        // SOURCE's row: exactly the two values, weight and type (review round 1, N1).
+        const values = sElements[String(s.parsedElementIndex)]?.rigidRecord?.rawFields;
+        if (!Array.isArray(values) || values.length !== 2) { kept.set(r.key, NOT_TRANSFERRED.RIGID_SOURCE_ROW_REQUIRED); continue; }
+        adds.push({ parsedElementIndex: index, weight: Number(values[0]), type: Number(values[1]) });
+      } else removes.push({ parsedElementIndex: index });
+      byIndex.set(index, r);
+    }
+    if (!byIndex.size) return at0;
+    const plan = buildCiiWriter2RigidPlan({ targetDocument: context.targetDocument, adds, removes });
+    for (const x of plan.refused) kept.set(byIndex.get(x.parsedElementIndex).key, x.blockers[0]);
+    const refused = new Set(plan.refused.map((x) => x.parsedElementIndex));
+    const doing = [...byIndex].filter(([i]) => !refused.has(i)).map(([, r]) => r);
+    const doingAt = new Set([...byIndex.keys()].filter((i) => !refused.has(i)));
+    if (!plan.ready || !doing.length) return at0;
+    const write = applyCiiWriter2Rigid({ targetDocument: context.targetDocument,
+      adds: adds.filter((a) => !refused.has(a.parsedElementIndex)), removes: removes.filter((x) => !refused.has(x.parsedElementIndex)) });
+    const done = write.plan;
+    const NOT_PLANNED = NOT_TRANSFERRED.RIGID_NOT_PLANNED;
+    if (done.adds.length + done.removes.length !== doing.length) return keepAll(NOT_PLANNED, doing);
+    // The audit names each change on its own, owned by its rows: the CONTROL count (every rigid row done), each element pointer
+    // (its own row; a rigid pointer moved down, the removals below it), each row taken out, the rows appended.
+    const rowOf = (index) => byIndex.get(index);
+    const idOf = (r) => RIGID_ID + r.key;
+    const owned = (rows) => ({ operations: [...new Set(rows.map(idOf))], rows: rows.map((r) => r.key) });
+    const removedAt = done.removes.map((x) => ({ pointer: x.pointer, r: rowOf(x.parsedElementIndex) }));
+    const changes = [];
+    const SECTION = { [RIGID_E3_CHANGES.CONTROL]: 'CONTROL', [RIGID_E3_CHANGES.POINTER]: 'ELEMENTS' };
+    for (const m of write.mutations) {
+      const rows = m.kind === RIGID_E3_CHANGES.CONTROL ? doing
+        : m.kind === RIGID_E3_CHANGES.POINTER ? (doingAt.has(m.parsedElementIndex) ? [rowOf(m.parsedElementIndex)]
+          : removedAt.filter((x) => x.pointer < m.oldPointer).map((x) => x.r))
+          : m.kind === RIGID_E3_CHANGES.ROW_REMOVED ? [rowOf(m.parsedElementIndex)]
+            : m.kind === RIGID_E3_CHANGES.ROWS_APPENDED ? m.elements.map(rowOf) : null;
+      if (!rows || !rows.length || rows.some((x) => !x)) return keepAll(NOT_PLANNED, doing);
+      changes.push({ stage: 'rigids', byteStart: m.byteStart, byteEnd: m.byteEnd, before: m.beforeField, after: m.afterField,
+        section: SECTION[m.kind] || 'RIGID', field: m.kind, ...owned(rows), rule: RIGID_RULE });
+    }
+    const original = latin1Text(context.target.bytes);
+    if (replayChanges(original, changes) !== write.byteString) return keepAll(NOT_PLANNED, doing);
+    const bytes = Uint8Array.from(write.byteString, (c) => c.charCodeAt(0) & 0xff);
+    const sha256 = await sha256Hex(bytes), name = context.target.name;
+    const T1 = readCiiForMap({ text: write.byteString, name, sha256, side: 'TARGET' });
+    const reloaded = loadNodeMap({ ...context.map, target: { ...context.map.target, sha256 } }, context.sourceDoc, T1, { createdAt: context.map.createdAt });
+    if (reloaded.changed.length) return keepAll(NOT_PLANNED, doing);
+    progress('comparing again with the rigids added and removed');
+    const context1 = await buildCompareContext({ map: reloaded.map, source: { bytes: context.source.bytes, name: context.source.name,
+      doc: context.sourceDoc, document: context.sourceDocument, graph: context.sourceGraph }, target: { bytes, name, doc: T1 } });
+    const validation = validateCiiWriter2Rigid({ before: context.targetDocument, after: context1.targetDocument, writerResult: write });
+    if (validation.status !== 'PASS') return keepAll(NOT_PLANNED, doing);
+    const report1 = await buildCompareReport({ map: reloaded.map, source: context1.source, target: context1.target },
+      { context: context1, createdAt: report.createdAt });
+    const planned1 = planTransfer(context1, report1, picks);
+    // Nothing else moves: each row the plan on TARGET wrote is written again, and the rows still different are those before
+    // less the rigid rows done (which the copy no longer has).
+    const doneKeys = new Set(doing.map((r) => r.key));
+    const state1 = new Map(planned1.rows.map((r) => [r.key, r.state]));
+    const lost = planned0.rows.filter((r) => r.state === 'WRITE' && state1.get(r.key) !== 'WRITE');
+    const differ = (rows) => JSON.stringify(rows.filter((r) => r.state !== 'SAME' && !doneKeys.has(r.key)).map((r) => r.key).sort());
+    if (lost.length || differ(planned0.rows) !== differ(planned1.rows) || planned1.rows.some((r) => doneKeys.has(r.key))) return keepAll(NOT_PLANNED, doing);
+    const element = (x) => x.from + '-' + x.to;
+    const addOf = new Map(done.adds.map((a) => [a.parsedElementIndex, a])), removeOf = new Map(done.removes.map((x) => [x.parsedElementIndex, x]));
+    const rows = [...byIndex].filter(([i]) => !refused.has(i)).map(([i, r]) => ({ key: r.key, row: r.row, state: 'WRITE', reason: null,
+      operationId: idOf(r), rigid: r.rigid,
+      ...(addOf.has(i) ? { rigidAdded: { element: element(addOf.get(i)), pointer: addOf.get(i).pointer, weight: addOf.get(i).weight, type: addOf.get(i).type } }
+        : { rigidRemoved: { element: element(removeOf.get(i)), pointer: removeOf.get(i).pointer } }) }));
+    return { context: context1, report: report1, planned: planned1, kept, rigids: { write, validation: validation.status, bytes, sha256,
+      target: { name: context.map.target.name, sha256: context.map.target.sha256 }, context: context1, report: report1,
+      adds: done.adds.map((a) => ({ element: element(a), pointer: a.pointer, weight: a.weight, type: a.type })),
+      removes: done.removes.map((x) => ({ element: element(x), pointer: x.pointer })), rows, changes,
+      operations: [...new Set(rows.map((r) => r.operationId))] } };
+  } catch {
+    // A row that already says why keeps its own reason (review round 1, N6).
+    return keepAll(NOT_TRANSFERRED.RIGID_NOT_PLANNED, asked.filter((r) => !kept.has(r.key)));
+  }
+}
+
+/** M4d: the rigids the stage added and removed, carried into the plan the transfer writes (made on the stage's copy); a rigid
+ * row not written says why (`kept`). Changes `planned` in place and returns it. */
+export function carryRigids(planned, { rigids = null, kept = new Map() } = {}) {
+  for (const r of planned.rows) if (r.rigid && r.state !== 'WRITE' && kept.has(r.key)) r.reason = kept.get(r.key);
+  if (!rigids) return planned;
+  planned.rows.push(...rigids.rows.map((r) => ({ ...r })));
+  planned.choices = { ...planned.choices, ticked: (planned.choices?.ticked || 0) + rigids.rows.length,
+    rigidsAdded: rigids.adds.length, rigidsRemoved: rigids.removes.length };
+  planned.rigids = { rule: RIGID_RULE, adds: rigids.adds, removes: rigids.removes, operations: rigids.operations };
+  // The rigids are a write of their own, with or without other rows.
+  if (!planned.operations.length && !planned.blockDeletes && !planned.rows.some((r) => r.state === 'WRITE' && r.record)) {
+    Object.assign(planned, { writable: true, blockers: [] });
+  }
+  return planned;
+}
+
 /** M4b: the removals the block delete did, carried into the plan the transfer writes (made on the copy), with their counts;
  * a removal whose block stays says why (`blockKept`). Changes `planned` in place and returns it. */
 export function carryBlockDeletes(planned, { deleted = null, kept = new Map() } = {}) {
@@ -607,8 +767,10 @@ export function transferFileName(sourceName, targetName) {
  * sha is not the planned one (CII_WRITER_1C_STALE_TARGET_HASH).
  * output: { bytes (Uint8Array), fileName, sha256, audit (CIIFR.TransferAudit.v1), applied (the writer's result) }.
  */
-export async function writeTransfer(context, planned, targetBytes, names = {}, staged = null, deleted = null) {
+export async function writeTransfer(context, planned, targetBytes, names = {}, staged = null, deleted = null, rigids = null) {
   if (!planned?.writable) refuse('CIIFR_TRANSFER_NOTHING_TO_WRITE');
+  // M4d: with rigids added or removed, they are the rigid stage's copy's (or a later stage's copy of it).
+  if (rigids && ((!staged && !deleted && !sameBytes(targetBytes, rigids.bytes)) || !planned.rigids)) refuse('CIIFR_M4D_STAGED_COPY_REQUIRED');
   // M4c: with new blocks, `context`, `planned` and `targetBytes` are the copy's (planNewBlocks); the audit names TARGET.
   if (staged && (!planned.operations.length || !sameBytes(targetBytes, staged.bytes))) refuse('CIIFR_M4C_STAGED_COPY_REQUIRED');
   // M4b: with emptied blocks taken out, they are the copy's too (planBlockDeletes; then M4c's copy of it, if any).
@@ -630,11 +792,12 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
   const operationRows = new Map();
   for (const r of planned.rows) if (r.state === 'WRITE') operationRows.set(r.operationId, [...(operationRows.get(r.operationId) || []), r.key]);
   const ruleOf = new Map(planned.plan.operations.map((op) => [op.operationId, op.policyAuthority]));
-  const target = deleted ? deleted.target : staged ? staged.target : context.map.target;
+  const target = rigids ? rigids.target : deleted ? deleted.target : staged ? staged.target : context.map.target;
   // M4b (review round 2, N3): each removal whose emptied block stays, node by node, with the code that says why.
   const blocksKept = [...new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.blockKept).map((r) => [nodeOfRow(r.row), r.blockKept]))]
     .map(([node, code]) => ({ node, code }));
-  // Each stage's changes are at the byte offsets of the file that stage read: M4b's (blocks taken out) at TARGET's, then
+  // Each stage's changes are at the byte offsets of the file that stage read: M4d's (rigids) at TARGET's; M4b's (blocks taken
+  // out) at those of TARGET or M4d's copy; then
   // M4c's (new blocks) at those of TARGET or M4b's copy, then the engine's slot and field changes and the record fields at
   // those of the last copy.
   // M4c: E2's changes come before the slot changes; each belongs to the rows (and slot operations) of its nodes.
@@ -657,14 +820,19 @@ export async function writeTransfer(context, planned, targetBytes, names = {}, s
     newBlocks: staged ? { rule: NEW_BLOCK_RULE, blocks: staged.blocks, validation: staged.validation.status,
       copySha256: staged.append.sha256, bytesAdded: staged.bytes.length - staged.append.byteLengthBefore } : null,
     // M4b: the blocks the removals emptied, taken out by the engine's Writer 2 delete into a copy of TARGET.
-    // (Each round's copy is in `rounds`; the changes below are all rounds' together, at TARGET's byte offsets.)
+    // (Each round's copy is in `rounds`; the changes below are all rounds' together, at the byte offsets of the file this
+    // stage read: TARGET, or M4d's copy when rigids ran first; see `stage` on each change.)
     deletedBlocks: deleted ? { rule: BLOCK_DELETE_RULE, blocks: deleted.blocks,
       rounds: deleted.rounds.map((r) => ({ blocks: r.pointers.length, validation: r.validation, copySha256: r.sha256 })),
       validation: deleted.rounds.every((r) => r.validation === 'PASS') ? 'PASS' : 'FAIL', copySha256: deleted.sha256,
       bytesRemoved: deleted.rounds[0].write.byteLengthBefore - deleted.bytes.length,
       pointersMoved: deleted.changes.filter((c) => c.field === BLOCK_DELETE_FIELDS[1]).length } : null,
     blocksKept: blocksKept.length ? blocksKept : null,
-    changes: [...(deleted?.changes || []), ...newBlockChanges, ...(applied?.mutations || []).map((m) => ({
+    // M4d: the rigids added and removed by E3 into a copy of TARGET, before every other stage.
+    rigids: rigids ? { rule: RIGID_RULE, added: rigids.adds, removed: rigids.removes, validation: rigids.validation,
+      copySha256: rigids.sha256, bytesChanged: rigids.bytes.length - rigids.write.byteLengthBefore,
+      pointersMoved: rigids.changes.filter((c) => c.field === RIGID_E3_CHANGES.POINTER).length } : null,
+    changes: [...(rigids?.changes || []), ...(deleted?.changes || []), ...newBlockChanges, ...(applied?.mutations || []).map((m) => ({
       byteStart: m.absoluteByteStart, byteEnd: m.absoluteByteEnd,
       before: m.beforeField ?? m.claims?.[0]?.beforeField ?? null, after: m.afterField ?? null,
       section: m.section ?? m.claims?.[0]?.section ?? null, field: m.field ?? m.fieldIdentity ?? m.claims?.[0]?.fieldIdentity ?? null,
@@ -708,18 +876,69 @@ const expectedCounts = (document, net) => JSON.stringify(intakeEntries(document)
  * The automatic proof (§7.4). input: { context, report, planned, written, sourceBytes, targetBytes }.
  * output: { ok, checks: [{ id, ok, text }], after (the re-compare report) }.
  */
-export async function proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged = null, deleted = null }) {
+export async function proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged = null, deleted = null, rigids = null }) {
   const checks = [];
   const check = (id, ok, text) => { checks.push({ id, ok: Boolean(ok), text }); return ok; };
   const newBytes = written.bytes;
+  // M4d: the rigid stage read TARGET and every later stage read its copy. Its own checks come first (custody of TARGET, its
+  // audited changes replayed, E3's validator run again on the copy's own bytes); then the rest of the proof reads that copy
+  // as its TARGET (`context`, `report`, `targetBytes` below are the copy's: the same node pairs, compared again).
+  const context0 = context;
+  const custody0 = sameBytes(sourceBytes, context.source.bytes) && sameBytes(targetBytes, context.target.bytes);
+  let rigOk = true, rigText = '', rigCheck = null, rigCopy = null;
+  const isRigid = (c) => c.rule === RIGID_RULE;
+  const rig = written.audit.changes.filter(isRigid);
+  if (rigids || rig.length) {
+    try {
+      const t0 = latin1Text(targetBytes);
+      const copy = rigids ? await intakeCiiWorkspaceDocument(rigids.bytes.slice(), context.target.name || 'target.cii', { side: 'TARGET' }) : null;
+      const v = copy ? validateCiiWriter2Rigid({ before: context.targetDocument, after: copy, writerResult: rigids.write }) : null;
+      const shaOk = Boolean(copy) && copy.contentSha256 === rigids.sha256 && (await sha256Hex(rigids.bytes)) === rigids.sha256
+        && written.audit.rigids?.copySha256 === rigids.sha256 && sameBytes(rigids.context.target.bytes, rigids.bytes);
+      rigCheck = { ok: v?.status === 'PASS' && shaOk, text: (v?.status || 'not run') + (shaOk ? '' : ', copy sha not as audited') };
+      rigCopy = rigCheck.ok ? copy : null;
+      // One CONTROL count (none when as many are added as removed), one change per element whose rigid pointer differs between TARGET and the copy (each one 13-character
+      // integer field), one per row taken out (TARGET's whole row at the pointer listed), one for the rows appended.
+      const kinds = (k) => rig.filter((c) => c.field === k).length;
+      const ptr = (d) => Object.values(d?.auxiliaryEvidence?.elements || {}).sort((a, b) => a.parsedElementIndex - b.parsedElementIndex).map((e) => Number(e.pointers?.rigid || 0));
+      const p0 = ptr(context.targetDocument), p1 = rigCopy ? ptr(rigCopy) : [];
+      const moved = p0.length === p1.length ? p0.filter((p, i) => p !== p1[i]).length : -1;
+      const adds = planned.rigids?.adds || [], removes = planned.rigids?.removes || [];
+      const control = adds.length === removes.length ? 0 : 1; // as many added as removed: CONTROL stays
+      const field = (c) => c.byteEnd - c.byteStart === 13 && /^ *\d+$/.test(c.before) && /^ *\d+$/.test(c.after);
+      const fieldsOk = rig.filter((c) => c.field === RIGID_E3_CHANGES.CONTROL || c.field === RIGID_E3_CHANGES.POINTER).every(field);
+      const rigidRows = context.targetDocument?.physicalFile ? (() => {
+        const lines = context.targetDocument.physicalFile.lines, at = lines.findIndex((l) => /^\s*#\$\s*RIGID\s*$/.test(l.text));
+        const out = []; for (let i = at + 1; at >= 0 && i < lines.length && !/^\s*#\$/.test(lines[i].text); i += 1) out.push(lines[i]);
+        return out;
+      })() : [];
+      const cut = rig.filter((c) => c.field === RIGID_E3_CHANGES.ROW_REMOVED).sort((a, b) => a.byteStart - b.byteStart);
+      const cutOk = JSON.stringify(cut.map((c) => c.byteStart)) === JSON.stringify(removes.map((x) => Number(rigidRows[x.pointer - 1]?.byteStart)).sort((a, b) => a - b))
+        && cut.every((c) => c.after === '' && c.before === t0.slice(c.byteStart, c.byteEnd) && c.byteEnd === Number(rigidRows.find((l) => Number(l.byteStart) === c.byteStart)?.byteEnd));
+      const end = rigidRows.length ? Number(rigidRows[rigidRows.length - 1].byteEnd) : -1;
+      const appendOk = rig.filter((c) => c.field === RIGID_E3_CHANGES.ROWS_APPENDED).every((c) => c.byteStart === end && c.byteEnd === end && c.before === '');
+      const auditOk = JSON.stringify(written.audit.rigids?.added) === JSON.stringify(adds) && JSON.stringify(written.audit.rigids?.removed) === JSON.stringify(removes);
+      const out = rigids ? replayChanges(t0, rig) : null;
+      rigOk = Boolean(rigids) && rigCheck.ok && out !== null && out === latin1Text(rigids.bytes) && adds.length + removes.length > 0
+        && kinds(RIGID_E3_CHANGES.CONTROL) === control && kinds(RIGID_E3_CHANGES.POINTER) === moved && kinds(RIGID_E3_CHANGES.ROW_REMOVED) === removes.length
+        && kinds(RIGID_E3_CHANGES.ROWS_APPENDED) === (adds.length ? 1 : 0) && rig.length === control + moved + removes.length + (adds.length ? 1 : 0)
+        && fieldsOk && cutOk && appendOk && auditOk
+        && JSON.stringify([...nodeCorrespondence(context0.map)]) === JSON.stringify([...nodeCorrespondence(rigids.context.map)]);
+      rigText = adds.length + ' rigid(s) added, ' + removes.length + ' removed by ' + rig.length + ' audited change(s)'
+        + (rigOk ? '' : ', NOT as audited') + '; then ';
+    } catch (error) {
+      rigOk = false; rigText = 'rigids refused (' + (error.code || error.message || String(error)) + '); then ';
+      rigCheck = { ok: false, text: 'refused' };
+    }
+    if (rigids) { ({ context, report } = rigids); targetBytes = rigids.bytes; }
+  }
   // M4c: `context` and `report` are TARGET's (the first compare); with new blocks, the engine's slot changes and the record
   // fields are at the byte offsets of the copy E2 made (staged.bytes), which the byte check proves against TARGET first.
   // M4b: with blocks taken out, E2 read M4b's copy (deleted.bytes), which the byte check proves against TARGET before that.
   const e2Base = deleted ? deleted.bytes : targetBytes;
   const base = staged ? staged.bytes : e2Base;
-  // (0) custody: SOURCE and TARGET are unchanged.
-  check('custody', sameBytes(sourceBytes, context.source.bytes) && sameBytes(targetBytes, context.target.bytes),
-    'SOURCE and TARGET unchanged');
+  // (0) custody: SOURCE and TARGET are unchanged (M4d: the rigid stage's copy is the one its context read).
+  check('custody', custody0 && sameBytes(targetBytes, context.target.bytes), 'SOURCE and TARGET unchanged');
   // (1) re-read with the same intake: version, element count, CONTROL counts.
   const newSha = await sha256Hex(newBytes);
   check('sha', newSha === written.sha256 && newSha === written.audit.output.sha256, 'New file sha256 ' + newSha.slice(0, 12) + '… as the audit says');
@@ -814,6 +1033,41 @@ export async function proveTransfer({ context, report, planned, written, sourceB
       }
     }
     nodesWrong.push(...blocksWrong);
+    // M4d: element by element against TARGET itself, each rigid is as planned: an element added holds SOURCE's weight and
+    // type, one removed is not rigid, and every other keeps TARGET's own row values (a renumbering that points a neighbour at
+    // the wrong row shows here), less the weight of a rigid whose weight row is written (M3a: SOURCE's, proved by the
+    // re-compare).
+    if (planned.rigids || rigids) {
+      const els0 = Object.values(context0.targetDocument?.auxiliaryEvidence?.elements || {}).sort((a, b) => a.parsedElementIndex - b.parsedElementIndex);
+      const els1 = Object.values(d1?.auxiliaryEvidence?.elements || {}).sort((a, b) => a.parsedElementIndex - b.parsedElementIndex);
+      const addOf = new Map((planned.rigids?.adds || []).map((a) => [a.element, a])), removeOf = new Set((planned.rigids?.removes || []).map((x) => x.element));
+      const same = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= Math.max(1e-12, Math.abs(b) * 1e-12);
+      const weightWritten = new Set(planned.rows.filter((r) => r.state === 'WRITE' && r.row?.family === 'Rigids' && r.row.property === 'Rigid weight')
+        .map((r) => String(r.row.targetKey).replace(/ rigid$/, '').replace('->', '-')));
+      const kept = (name, v) => (v && weightWritten.has(name) ? v.slice(1) : v);
+      // An added rigid's row is SOURCE's own, read from SOURCE here (review round 1, N1 and N7): exactly two values, the
+      // weight and the type of the paired SOURCE element (one element of that name in SOURCE).
+      const sEls = Object.values(context0.sourceDocument?.auxiliaryEvidence?.elements || {});
+      const sourceOf = new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.rigidAdded)
+        .map((r) => [r.rigidAdded.element, String(r.row?.sourceKey).replace(/ rigid$/, '').replace('->', '-')]));
+      const sourceRow = (name) => {
+        const s = sEls.filter((x) => x.from + '-' + x.to === sourceOf.get(name));
+        return s.length === 1 ? s[0].rigidRecord?.rawFields || null : null;
+      };
+      if (els0.length !== els1.length) nodesWrong.push('element count changed');
+      els0.forEach((e, i) => {
+        const name = e.from + '-' + e.to, e1 = els1[i], v0 = e.rigidRecord?.rawFields || null, v1 = e1?.rigidRecord?.rawFields || null;
+        const rigid1 = Number(e1?.pointers?.rigid || 0) > 0;
+        if (!e1 || e1.from + '-' + e1.to !== name) { nodesWrong.push('element ' + name + ' not read again'); return; }
+        if (addOf.has(name)) {
+          const w = sourceRow(name);
+          if (!rigid1 || !v1 || v1.length !== 2 || !same(Number(v1[0]), addOf.get(name).weight) || !same(Number(v1[1]), addOf.get(name).type)) nodesWrong.push('element ' + name + ' rigid not added as planned');
+          else if (!w || w.length !== 2 || !same(Number(v1[0]), Number(w[0])) || !same(Number(v1[1]), Number(w[1]))) nodesWrong.push('element ' + name + ' rigid is not SOURCE\'s row');
+        } else if (removeOf.has(name)) {
+          if (rigid1) nodesWrong.push('element ' + name + ' still rigid');
+        } else if (rigid1 !== Number(e.pointers?.rigid || 0) > 0 || JSON.stringify(kept(name, v1)) !== JSON.stringify(kept(name, v0))) nodesWrong.push('element ' + name + ' rigid changed');
+      });
+    }
     check('reread', T2.version === context.targetDoc.version && asPlanned && nodesWrong.length === 0,
       'Re-read: v' + T2.version + (T2.version === context.targetDoc.version ? '' : ' (TARGET was v' + context.targetDoc.version + ')')
       + ' · ' + d1.summary.elementCount + ' elements · '
@@ -903,7 +1157,7 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     e2text = (planned.newBlocks?.length || 0) + ' new restraint block(s): ' + (base.length - e2Base.length) + ' bytes added by '
       + e2.length + ' audited change(s)' + (e2ok ? '' : ', NOT as audited') + '; then ';
   }
-  const spans = written.audit.changes.filter((c) => !isNewBlock(c) && !isBlockDelete(c) && Number.isFinite(c.byteStart) && Number.isFinite(c.byteEnd));
+  const spans = written.audit.changes.filter((c) => !isNewBlock(c) && !isBlockDelete(c) && !isRigid(c) && Number.isFinite(c.byteStart) && Number.isFinite(c.byteEnd));
   let changed = 0, outside = 0;
   const lengthSame = newBytes.length === base.length;
   for (let i = 0; i < Math.max(newBytes.length, base.length); i += 1) {
@@ -911,12 +1165,12 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     changed += 1;
     if (!spans.some((s) => i >= s.byteStart && i < s.byteEnd)) outside += 1;
   }
-  check('bytes', delOk && e2ok && lengthSame && outside === 0 && spans.length + e2.length + del.length === written.audit.changes.length,
-    delText + e2text + changed + ' byte(s) changed, ' + outside + ' outside the ' + spans.length + ' audited span(s)' + (lengthSame ? '' : '; length changed'));
+  check('bytes', rigOk && delOk && e2ok && lengthSame && outside === 0 && spans.length + e2.length + del.length + rig.length === written.audit.changes.length,
+    rigText + delText + e2text + changed + ' byte(s) changed, ' + outside + ' outside the ' + spans.length + ' audited span(s)' + (lengthSame ? '' : '; length changed'));
   // (4) the writer's round-trip validators.
   // (3b) every audited change belongs to a ticked row and to an operation the plan applied (review round 1, N2).
   // (M4b: a block taken out belongs to the removals carried in, whose operations are of the plan made on TARGET.)
-  const applied = new Set([...planned.operations, ...(planned.blockDeletes?.operations || [])]), writeKeys = new Set(written_.map((r) => r.key));
+  const applied = new Set([...planned.operations, ...(planned.blockDeletes?.operations || []), ...(planned.rigids?.operations || [])]), writeKeys = new Set(written_.map((r) => r.key));
   // M3b: a record change has no engine operation; it must be the planned change of its one ticked row, at the same bytes,
   // with the planned text: TARGET held `before` there and the new file holds `after` (review round 1, N1).
   const recordOf = new Map(planned.rows.filter((r) => r.state === 'WRITE' && r.record).map((r) => [r.key, r.record]));
@@ -937,7 +1191,8 @@ export async function proveTransfer({ context, report, planned, written, sourceB
   // The engine's round-trip validators cover the engine's fields; with record fields only, the engine wrote nothing (M3b).
   // M4c (review round 1, N2): E2's validator is run again here, on the copy's own bytes against TARGET, and the copy's sha is
   // the one E2 and the audit name.
-  const delWords = deleted ? '; block-delete validator (run again on the copy): ' + delCheck.text : '';
+  const delWords = (deleted ? '; block-delete validator (run again on the copy): ' + delCheck.text : '')
+    + (rigids ? '; rigid validator (run again on the copy): ' + rigCheck.text : '');
   let e2check = null;
   if (staged) {
     try {
@@ -948,11 +1203,11 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     } catch (error) { e2check = { ok: false, text: 'refused (' + (error.code || error.message || String(error)) + ')' }; }
   }
   if (planned.operations.length) {
-    check('validators', written.applied?.validation?.status === 'PASS' && (!staged || e2check.ok) && (!deleted || delCheck.ok),
+    check('validators', written.applied?.validation?.status === 'PASS' && (!staged || e2check.ok) && (!deleted || delCheck.ok) && (!rigids || rigCheck.ok),
       'Round-trip validators: ' + (written.applied?.validation?.status || 'not run')
       + (staged ? '; new-block validator (run again on the copy): ' + e2check.text : '') + delWords);
   }
-  else check('validators', !written.applied && (!deleted || delCheck.ok), (written.applied
+  else check('validators', !written.applied && (!deleted || delCheck.ok) && (!rigids || rigCheck.ok), (written.applied
     ? 'Round-trip validators: the engine wrote although no engine field was planned'
     : 'Round-trip validators: not used (no engine field written; record fields are proved by the re-read and re-compare)') + delWords);
   return { ok: checks.every((c) => c.ok) && checks.some((c) => c.id === 'recompare'), checks, after: after.report, afterMap: after.map,
@@ -968,10 +1223,13 @@ export function transferResultRows(planned) {
   // `newBlock` (M4c: { pointer, element, end }) lets the screen say the restraint goes into a new block.
   // `blockDeleted` (M4b: { pointer, node, slot, element }) says the removal took its block out; `blockKept` (a code) why a
   // removal that empties its block only clears its slot.
-  const rows = planned.rows.filter((r) => r.state !== 'SAME').map(({ key, row, state, reason, operationId, slot, newBlock, blockDeleted, blockKept }) => ({ key, family: row.family,
+  // `rigid` (M4d: 'ADD' or 'REMOVE') and `rigidAdded` / `rigidRemoved` ({ element, pointer, weight, type }) say what E3 did.
+  const rows = planned.rows.filter((r) => r.state !== 'SAME').map(({ key, row, state, reason, operationId, slot, newBlock, blockDeleted, blockKept,
+    rigid, rigidAdded, rigidRemoved }) => ({ key, family: row.family,
     property: row.property, sourceKey: row.sourceKey, targetKey: row.targetKey, sourceValue: row.sourceValue, targetValue: row.targetValue,
     outcome: row.outcome, mapStatus: row.mapStatus, state, reason, operationId, ...(slot ? { slot } : {}), ...(newBlock ? { newBlock } : {}),
-    ...(blockDeleted ? { blockDeleted } : {}), ...(blockKept ? { blockKept } : {}) }));
+    ...(blockDeleted ? { blockDeleted } : {}), ...(blockKept ? { blockKept } : {}), ...(rigid ? { rigid } : {}),
+    ...(rigidAdded ? { rigidAdded } : {}), ...(rigidRemoved ? { rigidRemoved } : {}) }));
   if (!planned.writable) {
     for (const r of rows) if (r.state === 'WRITE') Object.assign(r, { state: 'NOT_TRANSFERRED', reason: planned.blockers.join(', ') || 'NOT_WRITTEN' });
   }
@@ -989,19 +1247,22 @@ export async function runTransfer(input, picks, options = {}) {
   const context = await buildCompareContext(input, progress);
   const report = await buildCompareReport(input, { context, createdAt: options.createdAt });
   progress('planning the transfer');
-  // M4b: the blocks the removals empty are taken out first, into a copy of TARGET (planBlockDeletes). M4c: with new restraint
-  // blocks, the plan is made on E2's copy of that (planNewBlocks). The proof still starts from TARGET.
-  const blockDeletes = await planBlockDeletes(context, report, picks, progress);
+  // M4d: the rigids are added and removed first, into a copy of TARGET (planRigids). M4b: the blocks the removals empty are
+  // taken out next, into a copy of that (planBlockDeletes). M4c: with new restraint blocks, the plan is made on E2's copy of
+  // that (planNewBlocks). The proof still starts from TARGET.
+  const rig = await planRigids(context, report, picks, progress);
+  const blockDeletes = await planBlockDeletes(rig.context, rig.report, picks, progress, rig.planned);
   const { context: writeContext, planned: planned0, staged } = await planNewBlocks(blockDeletes.context, blockDeletes.report, picks,
     progress, blockDeletes.planned);
-  const planned = carryBlockDeletes(planned0, blockDeletes), deleted = blockDeletes.deleted;
+  const planned = carryRigids(carryBlockDeletes(planned0, blockDeletes), rig), deleted = blockDeletes.deleted, rigids = rig.rigids;
   const rows = transferResultRows(planned);
   if (!planned.writable) return { schema: TRANSFER_RESULT_SCHEMA, rows, written: false, blockers: planned.blockers };
   progress('writing the new TARGET');
-  const written = await writeTransfer(writeContext, planned, staged ? staged.bytes : deleted ? deleted.bytes : input.target.bytes,
-    { source: input.source.name, target: input.target.name }, staged, deleted);
+  const written = await writeTransfer(writeContext, planned,
+    staged ? staged.bytes : deleted ? deleted.bytes : rigids ? rigids.bytes : input.target.bytes,
+    { source: input.source.name, target: input.target.name }, staged, deleted, rigids);
   progress('proving the new TARGET');
-  const proof = await proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged, deleted });
+  const proof = await proveTransfer({ context, report, planned, written, sourceBytes, targetBytes, staged, deleted, rigids });
   return { schema: TRANSFER_RESULT_SCHEMA, rows, written: true, fileName: written.fileName, bytes: written.bytes, sha256: written.sha256,
     audit: written.audit, proof: { ok: proof.ok, checks: proof.checks, notSame: proof.notSame, newlyDifferent: proof.newlyDifferent },
     // The map of SOURCE and the NEW TARGET (the one the proof loaded), so the map screen accepts it with the new file (N10).

@@ -73,7 +73,8 @@ test('restraint presence rows are the add/remove ticks; other presence rows are 
   assert.equal(transferTickable(row(RESTRAINT_PRESENCE, 'only in SOURCE')), true);
   assert.equal(transferTickable(row(RESTRAINT_PRESENCE, 'only in TARGET')), true);
   assert.equal(transferTickable(row(RESTRAINT_PRESENCE, 'held')), false);
-  assert.equal(transferTickable(row('Rigid presence', 'only in SOURCE', 'Rigids')), false);
+  // M4d: rigid presence rows are ticks too (an add, or a removal with the box).
+  assert.equal(transferTickable(row('Rigid presence', 'only in SOURCE', 'Rigids')), true);
   assert.equal(transferTickable(row('Hanger presence', 'only in SOURCE', 'Hangers')), false);
   assert.equal(transferTickable(row('Restraint code set', 'changed')), true);
   const report = { rows: [row(RESTRAINT_PRESENCE, 'only in SOURCE'), { ...row(RESTRAINT_PRESENCE, 'only in TARGET'), sourceKey: 'node 240', targetKey: 'node 240' },
@@ -383,7 +384,7 @@ test('screen: rows of restraints only TARGET has show, and are sent, only with t
 
 test('page and words: the remove box with its count; every new reason in words; the served screen copy is the same file', () => {
   const page = text('docs/cii-fnr-vnext.html');
-  assert.match(page, /<input type="checkbox" data-ct-remove> remove restraints only TARGET has \(<span data-ct-remove-n>0<\/span>\)/);
+  assert.match(page, /<input type="checkbox" data-ct-remove> remove restraints and rigids only TARGET has \(<span data-ct-remove-n>0<\/span>\)/);
   assert.doesNotMatch(page, /data-ct-remove checked/);                       // off by default
   for (const code of ['REMOVAL_NOT_CHOSEN', 'RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED', 'RESTRAINT_TARGET_FREE_SLOT_REQUIRED',
     'RESTRAINT_SLOT_CREATE_SOURCE_RECORD_AMBIGUOUS', 'RESTRAINT_SLOT_CLEAR_TARGET_RECORD_AMBIGUOUS', 'RESTRAINT_SLOT_CLEAR_METADATA_OR_CUSTODY_INVALID',
