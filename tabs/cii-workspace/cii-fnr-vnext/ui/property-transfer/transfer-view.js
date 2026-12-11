@@ -106,6 +106,14 @@ export const REASON_TEXT = Object.freeze({
   RIGID_E3_VALUE_NOT_PRINTED_EXACTLY: 'the SOURCE weight or type has more digits than the engine\'s number format prints exactly '
     + '(6 significant), so it is not rounded and not added',
   HELD_PAIRING: 'the pairing was held', NOT_MAPPED: 'no pair in the map', OWNER_REVERSED_NOT_TICKED: 'element stored reversed: tick it to write',
+  // M4e: split elements
+  SPLIT_ELEMENT_END_DATA_HELD: 'TARGET split this element into pieces; data tied to an end or carried by a pointer (rigid, SIF, '
+    + 'bend, reducer, flange, allowables) is held, not compared per piece',
+  SPLIT_PIECE_OD_NOT_WRITTEN: 'TARGET split this element into pieces; OD is compared on each piece but not written there',
+  SPLIT_PIECES_SIZE_DIFFERS: 'TARGET split this element into pieces of different OD (a reducer put in), so nothing of it is compared',
+  SPLIT_PIECE_REVERSED: 'TARGET split this element and stores a piece against it, so nothing of it is compared',
+  SPLIT_PIECE_SHARED: 'TARGET split this element, and one of its pieces is also a piece of another split element (a tee '
+    + 'moved), so nothing of it is compared',
   NO_TRANSFER_OPERATION: 'the engine offers no write for this row',
   TARGET_NODENAME_NONBLANK: 'TARGET already has a name here: tick "overwrite TARGET node names" to write it',
   NOT_PICKED: 'family not picked',
