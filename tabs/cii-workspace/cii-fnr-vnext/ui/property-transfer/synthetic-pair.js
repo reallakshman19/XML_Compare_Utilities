@@ -11,6 +11,14 @@
  *                                               aux:true also the bend, displacement, force, equipment, nozzle and
  *                                               hanger node fields)
  *   { kind:'REVERSE_ELEMENT', element }         stores the element TO->FROM (ends swapped, delta negated)
+ *   { kind:'SPLIT_ELEMENT', element, at:[0.5], nodes:[n] }   breaks the element at the fractions `at` (0 < a < 1, rising)
+ *                                               into pieces through the new nodes, as a CAESAR break does (note §5.6, M4e):
+ *                                               every piece keeps the element's rows 1-11, the deltas are shared in
+ *                                               proportion, the last piece (the TO end) keeps the pointers (rows 12-14) and
+ *                                               the others point to nothing; CONTROL NUMELT and the RRMAT values of
+ *                                               MISCEL_1 grow by one per new piece. Refused for an element with a restraint
+ *                                               block or node names (those can hold the FROM node, which the last piece
+ *                                               no longer has).
  * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT, EQUIPMNT, RIGID):
  *   { kind:'AUX_RECORD_FIELD', section, element, row, field, value }  a field of the record the element points to
  *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
@@ -215,6 +223,41 @@ function renumberMiscel(lines, edit) {
   return changed;
 }
 
+// M4e: SPLIT_ELEMENT (see the header). Pointer rows 12-14 of the element block; RESTRANT (row 12 field 3) and NODENAME
+// (row 13 field 5) can hold the FROM node, so an element with either is refused.
+const SPLIT_REFUSED_POINTERS = Object.freeze([[12, 3, 'RESTRANT'], [13, 5, 'NODENAME']]);
+function splitElement(lines, edit) {
+  const el = elementAt(lines, edit.element), at = edit.at || [0.5], nodes = (edit.nodes || []).map(Number);
+  if (at.length !== nodes.length || !at.length || at.some((a, i) => !(a > (i ? at[i - 1] : 0) && a < 1))) throw new Error('SYNTHETIC_SPLIT_FRACTIONS');
+  const used = new Set(elements(lines).flatMap((x) => [x.from, x.to]));
+  if (nodes.some((n) => !Number.isSafeInteger(n) || n <= 0 || used.has(n)) || new Set(nodes).size !== nodes.length) throw new Error('SYNTHETIC_SPLIT_NODE_IN_USE');
+  for (const [r, f, name] of SPLIT_REFUSED_POINTERS) if (readField(lines[el.row + r], f)) throw new Error('SYNTHETIC_SPLIT_FROM_END_DATA:' + name);
+  const block = lines.slice(el.row, el.row + ROWS), delta = [2, 3, 4].map((f) => readField(block[0], f));
+  const ends = [el.from, ...nodes, el.to], cuts = [0, ...at, 1];
+  const pieces = ends.slice(0, -1).map((from, k) => {
+    const rows = [...block];
+    writeField(rows, 0, 0, from); writeField(rows, 0, 1, ends[k + 1]);
+    delta.forEach((d, i) => writeField(rows, 0, 2 + i, d * (cuts[k + 1] - cuts[k])));
+    if (k < nodes.length) for (const r of [12, 13, 14]) {
+      const count = Math.floor((rows[r].length - 2) / WIDTH);
+      for (let f = 0; f < count; f++) if (readField(rows[r], f)) writeInteger(rows, r, f, 0);
+    }
+    return rows;
+  });
+  lines.splice(el.row, ROWS, ...pieces.flat());
+  const control = sectionAt(lines, 'CONTROL').start, numelt = readField(lines[control], 0);
+  lines[control] = String(numelt + nodes.length).padStart(15, ' ') + lines[control].slice(15);
+  // RRMAT: one value per element, 6 a row; the new pieces repeat the element's own value, its stored text kept.
+  const m = sectionAt(lines, 'MISCEL_1').start, rr = Math.ceil(numelt / 6);
+  const tokens = lines.slice(m, m + rr).flatMap((l) => Array.from({ length: Math.floor((l.length - 2) / WIDTH) }, (_, f) => l.slice(2 + WIDTH * f, 2 + WIDTH * (f + 1))));
+  if (tokens.length !== numelt) throw new Error('SYNTHETIC_SPLIT_RRMAT_COUNT');
+  tokens.splice(el.e + 1, 0, ...nodes.map(() => tokens[el.e]));
+  const rows = Array.from({ length: Math.ceil(tokens.length / 6) }, (_, r) => '  ' + tokens.slice(r * 6, r * 6 + 6).join(''));
+  lines.splice(m, rr, ...rows);
+  return { ...edit, from: String(el.from), to: String(el.to), nodes: nodes.map(String),
+    pieces: pieces.map((_, k) => ({ element: edit.element + k, from: String(ends[k]), to: String(ends[k + 1]) })) };
+}
+
 function elements(lines) {
   const { start, end } = sectionAt(lines, 'ELEMENTS');
   const count = (end - start) / ROWS;
@@ -301,6 +344,8 @@ export function makeSyntheticPair(text, edits = []) {
       const v = [0, 1, 2, 3, 4].map((f) => readField(lines[el.row], f));
       [v[1], v[0], -v[2], -v[3], -v[4]].forEach((value, f) => writeField(lines, el.row, f, value));
       manifest.push({ ...edit, from: String(el.from), to: String(el.to) });
+    } else if (edit.kind === 'SPLIT_ELEMENT') {
+      manifest.push(splitElement(lines, edit));
     } else if (edit.kind === 'MISCEL_SET') {
       manifest.push(miscelSet(lines, edit));
     } else if (edit.kind.startsWith('AUX_')) {

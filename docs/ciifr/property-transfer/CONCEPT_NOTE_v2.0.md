@@ -1,9 +1,11 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.2** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.3** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
-**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built with this revision, on
-synthetic pairs (no public pair has a rigid added or removed).
+**Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
+synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
+values compared and written per piece, end data held; no engine change) is built with this revision, on synthetic pairs
+(no public pair has a split element).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -12,6 +14,8 @@ synthetic pairs (no public pair has a rigid added or removed).
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
+| 11 Dec | "Yes, build it" (to: "Should element-wide values be copied to every piece of a split element?") | M4e (`step7/mct/M4E-PLAN.md`): no public pair has a split, merged or ambiguous element; ELEMENTS rows 1-11 hold every value on every element, so a CAESAR break gives each piece its own copy. Element-wide values are compared and written per piece; pieces of more than one OD or stored against the element hold it; end data is held; merged and ambiguous stay held (§5.6). |
+| 11 Dec | "can you work in auto mode and proceed. Merge approved. follow the plan" | M4e built, reviewed and merged in one run. |
 | 8 Dec | "Plan step 1" | M4d measured and planned (`step7/mct/M4D-PLAN.md`): no public pair, and no pair CAESAR II wrote, has a rigid added or removed; a rigid is one RIGID row (weight, type code), its element's pointer (ELEMENTS row 13, field 2) is its row number, CONTROL row 2 field 2 is the row count; CAESAR II's own files keep the rows out of element order; no engine route adds or removes a rigid. |
 | 8 Dec | "Build on synthetic" | Built on synthetic pairs (EF-05 and BM2 with rigids added and deleted by the synthetic pair maker), without a pair CAESAR II wrote; the plan's other recommendations: engine change E3 as new engine files only (no existing engine file changed), a new row appended after the last one, SOURCE's weight and type copied, removals only with the remove box. §7.2, §7.4, §7.5. |
 | 7 Dec | "Yes, plan M4b" | M4b measured and planned (`step7/mct/M4B-PLAN.md`): no file CAESAR II wrote has an empty restraint block, and the engine's existing Writer 2 delete, called with only the removals that empty their block, takes every such public block out (its validator passes), so engine change E1 is not needed. |
@@ -215,10 +219,28 @@ Transfer (process + restraints picked)  -> new TARGET CII: element 40->49 T1 = 1
 |---|---|---|
 | Both ends map; TARGET element FROM'->TO' exists | mapped | allowed |
 | Ends map but TARGET stores TO'->FROM' | reversed | listed; direction-dependent fields held; scalars allowed only with the "reversed" tick |
-| Both ends map, there is no direct TARGET element, and the TARGET path between them runs only through nodes only in TARGET (element split in TARGET) | split | listed; held in M3, decided in M4 |
+| Both ends map, there is no direct TARGET element, and the TARGET path between them runs only through nodes only in TARGET (element split in TARGET) | split | (Revision 4.3, M4e) compared and written piece by piece for its element-wide values (below); its end data held |
 | The SOURCE path between two mapped nodes runs only through nodes only in SOURCE, and TARGET has one direct element between them (elements merged in TARGET) | merged | listed; held |
 | Same FROM->TO repeated a different number of times | ambiguous | listed; held |
 | An end not mapped | not mapped | none |
+
+(Revision 4.3, M4e) **Split elements.** Each element block of a CII file holds all its values (ELEMENTS rows 1-11: T1-T9,
+P1-P9, densities, hydro pressure, insulation, corrosion, wall; measured: no field holds 9999.99 on EF-05, BM2, RMS-BLOW-1,
+T.CII or BM_CII_SOURCE), so a CAESAR break gives each piece its own copy. The report therefore pairs the SOURCE element
+with each piece, one 1:1 row per piece for the engine (`report.js` `splitPieces`, `mapToCorrespondence`; no engine change):
+- **Compared per piece:** the Process and Pipe size and wall families. A piece row says `split · piece i of n`. Every
+  value but OD can be ticked and is written to its piece by Writer 1B; OD is compared, not written
+  (`SPLIT_PIECE_OD_NOT_WRITTEN`).
+- **Geometry:** the engine's per-piece length and vector rows are left out (and out of the compared count); one row,
+  "Split pieces add up to the element", compares the sum of the piece vectors with the SOURCE vector (0.01 mm).
+- **Held** (`SPLIT_ELEMENT_END_DATA_HELD`, one row per family that either side has on the element): rigids, SIF & tees,
+  bends, reducers, flanges, allowables. Each belongs to one end or is carried by a pointer; compared per piece they gave
+  false differences (a SIF on piece 2 read as "only in SOURCE" against piece 1).
+- **Not affected:** restraints and node names (compared per node by the engine), displacements, forces, hangers, nozzles
+  and equipment (per node pair of the map). A node only TARGET has (the break node) is listed as such.
+- **The whole element held** (listed under "Not compared" with its code): pieces of more than one OD
+  (`SPLIT_PIECES_SIZE_DIFFERS`, a reducer put in) or a piece stored against the element (`SPLIT_PIECE_REVERSED`).
+- **Merged and ambiguous** elements stay listed and held: the SOURCE pieces could disagree, and choosing one is a guess.
 
 ### 5.7 Map statuses
 
@@ -722,8 +744,9 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     s; without the box, 2 added (rows 212, 213), CONTROL 211 -> 213; BM2 source to a step 10 with one rigid deleted and one
     added, with restraints: the rigid stage, then M4b's eight blocks in three rounds, then node 3379's new block, then 143
     rigid weights and the restraint values, proof all green, about 28 s. The files of M4a, M4b and M4c are unchanged.
-- **Never written:** node numbers, coordinates and deltas, topology, OD where Writer 1B protects it (reducers), material ids, units, CONTROL options; also any row whose owner is `your pick` (unpicked), `unticked`, `element only`, `split`, `merged`, `ambiguous` or
-  `reversed` without the tick, and restraint rows the pairing held (§6.1).
+- **Never written:** node numbers, coordinates and deltas, topology, OD where Writer 1B protects it (reducers), material ids, units, CONTROL options; also any row whose owner is `your pick` (unpicked), `unticked`, `element only`, `merged`, `ambiguous` or
+  `reversed` without the tick, and restraint rows the pairing held (§6.1). (Revision 4.3, M4e) On a split element: its OD,
+  its end data, and every row of a split held for OD or direction (§5.6).
 
 ### 7.3 Custody
 - SOURCE and TARGET stay byte-equal.
@@ -849,6 +872,10 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   ("node 910 on element 909-910 (block 26)", TARGET's block numbers); the audit adds `deletedBlocks` (rule, blocks, rounds with each copy's sha
   and validator, bytes removed, pointers moved) and (review round 2) `blocksKept`: each removal whose emptied block stays,
   node by node, with its code, also when no block is taken out.
+- (Revision 4.3, M4e) On a split element: `SPLIT_ELEMENT_END_DATA_HELD` (its rigid, SIF, bend, reducer, flange or
+  allowables) and `SPLIT_PIECE_OD_NOT_WRITTEN`. The proof adds one line when the map has split elements: every split
+  element has the same pieces (numbers, FROM and TO, in order) on the new TARGET, or `SPLIT_PIECE_NOT_AS_PLANNED`; each
+  written piece row is proved "same" by the re-compare and every other byte by the byte check (§7.4).
 - (Revision 4.2, M4d) A rigid not added or removed says why: `REMOVAL_NOT_CHOSEN` (only TARGET has it, the box is off;
   worded as a rigid), `RIGID_NOT_PLANNED` (the copy's map, validator, byte replay or re-plan disagreed, or the stage is off),
   `RIGID_ELEMENT_NOT_UNIQUE`, `RIGID_SOURCE_ROW_REQUIRED`, or E3's own code (`RIGID_E3_V11_REQUIRED`,
@@ -1071,6 +1098,7 @@ Each step follows the usual cycle:
 | **M4a** | (Revision 3.0) Restraints added into, or removed from, the existing restraint blocks of TARGET (engine slot writer, Writer 1B) | XCU `property-transfer/transfer.js`, `report-text.js`, `transfer-view.js` (served copy), page (remove box) | G8 (part) | **Built 6 Dec**: proof on EF-05 source/supports-edits/step10 and BM2 source/step10, both ways; CAESAR II check open (§12.6). Next: M4c new restraint block (engine change E2, Owner's word) |
 | **M4c** | (Revision 4.0) A restraint added where TARGET has no restraint block: the engine appends a new, empty block (E2), then Writer 1B fills it | XCU engine (new): `cii-workspace-writer2-restraint-block-append-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `transfer-view.js` (served copy) | G8 (restraints) | **Built 7 Dec**: proof on EF-05 step10/supports-edits to source and BM2 both ways; CAESAR II check before merge (§12.6) |
 | **M4d** | (Revision 4.2) A rigid added (a new RIGID row after the last one, SOURCE's weight and type) or removed (with the remove box; later rigids renumbered): engine change E3 | XCU engine (new): `cii-workspace-writer2-rigid-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `report-text.js`, `synthetic-pair.js` (RIGID), `transfer-view.js` (served copy), page (box and intro) | G8 (rigids) | **Built 8 Dec** on synthetic EF-05 and BM2 pairs (no public pair has one): proof all green; CAESAR II check before merge (§12.6) |
+| **M4e** | (Revision 4.3) Elements split in TARGET (§5.6): element-wide values per piece, one geometry sum row, end data held | XCU `property-transfer/report.js`, `report-text.js`, `transfer.js`, `synthetic-pair.js` (SPLIT_ELEMENT), `transfer-view.js` (served copy), page (hints) | G8 (split elements) | **Built 11 Dec** on synthetic EF-05 and RMS-BLOW-1 splits (no public pair has one): proof all green; no engine change |
 | **M4b** | (Revision 4.1) A removal that empties its restraint block takes the block out (the engine's existing Writer 2 delete, as it is) | XCU `property-transfer/transfer.js`, `transfer-view.js` (served copy), page intro | G8 (restraints) | **Built 7 Dec**: proof on EF-05 and BM2, both ways, with M4c; CAESAR II check before merge (§12.6) |
 
 ---
@@ -1122,6 +1150,12 @@ Each step follows the usual cycle:
   - held rows (your pick, element only, split, merged, reversed without tick) not written and listed;
   - stale TARGET refused;
   - SOURCE and TARGET byte-equal after the run.
+  - (Revision 4.3, M4e, `ciifr-property-transfer-m4e.test.mjs`, on splits made by the generator's `SPLIT_ELEMENT`): the
+    generator's pieces, CONTROL and RRMAT read back on their own, and its refusals; T1, P1 and wall per piece on EF-05;
+    SIF, rigid and reducer held once with no false "only in SOURCE"; pieces of different OD and a reversed piece held;
+    the geometry sum row; merged still listed; T1, P1 and wall written to 2 pieces (EF-05) and 3 pieces (RMS-BLOW-1) and
+    proved; one piece unticked; OD and end data not written, with words; proof failing on a piece put back, a piece
+    split again and a piece vector changed.
 - **M4:** CONTROL counts and pointers re-read; deleting then re-adding gives the original values. (Revision 3.0, review
   round 1) Not the original bytes in M4a: the slot writer prints in its own format (`1.000000` is written `1.00000`),
   risk 7.
@@ -1180,6 +1214,9 @@ Each step follows the usual cycle:
 - (Revision 4.1, review round 2) M4b: a block kept before tried again; the codes of blocks kept not in the audit; the
   change fields, the owners in TARGET, the audit's blocks or the rows' element not checked; TARGET's codes without the code.
 
+- (Revision 4.3) M4e: see `step7/mct/ledger-m4e` for the list (split element compared as one row, geometry per piece kept,
+  an end family not held, the size or direction check removed, OD tickable on a piece, the proof's split line removed,
+  the generator's pointers not moved to the last piece, and more).
 - (Revision 4.2) M4d: E3 adds a row in element order, or anywhere but the end; a removal leaves its row, or moves no
   pointer above it, or moves those below too; CONTROL not moved, moved when as many are added as removed, or moved by
   one whatever the count; a value rounded; a bend or an already rigid element accepted; the validator blind to a kept row,
@@ -1258,6 +1295,10 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.3 (11 Dec 2026, M4e):** split elements (§5.6): element-wide values compared and written per piece, one geometry
+  sum row, end data held, splits of more than one OD or with a reversed piece held whole; merged and ambiguous unchanged;
+  never written (§7.2); codes and the proof's split line (§7.4, §7.5); M4e in §11; tests and breaks (§12.2, §12.3). No
+  engine change.
 - **4.2, review round 1 (8 Dec 2026, PR #342):** E3 refuses a template row with text after its two fields, a type that is
   not a whole number 0-4, a value that is not a number, and a tiny value printed as 0; its validator works every rigid
   pointer out itself and requires an added rigid of exactly two values; CIIFR requires SOURCE's row of two values, owns a
