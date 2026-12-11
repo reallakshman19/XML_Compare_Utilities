@@ -54,7 +54,7 @@ const rowKey = (r) => [r.family, r.property, r.sourceKey, r.targetKey].join('|')
 const pieceRows = (rows) => rows.filter((r) => /^split · piece/.test(r.mapStatus || '')).map((r) => [r.family, r.property, r.targetKey]);
 
 // ---- The generator ----
-test('generator: SPLIT_ELEMENT gives chained pieces, deltas in proportion, rows 1-11 copied, pointers on the last piece only', () => {
+test('generator: SPLIT_ELEMENT gives chained pieces, deltas in proportion, rows 1-11 copied, pointers on the last piece (allowables on the first)', () => {
   const t = edited(EF05, [split(3, [0.25, 0.75], [90000, 90010])]);
   const b0 = blocks(EF05), b1 = blocks(t);
   assert.equal(b1.length, b0.length + 2);
@@ -68,8 +68,17 @@ test('generator: SPLIT_ELEMENT gives chained pieces, deltas in proportion, rows 
     assert.equal(p[0].slice(2 + 13 * 5), el[0].slice(2 + 13 * 5), 'diameter');
     assert.deepEqual(p.slice(1, 12), el.slice(1, 12));
   }
-  assert.deepEqual(pieces[2].slice(12), el.slice(12));
-  for (const p of pieces.slice(0, 2)) for (const r of [12, 13, 14]) for (let f = 0; f < 6; f++) assert.equal(num(p[r], f) || 0, 0);
+  // Each pointer on exactly one piece: the allowables pointer (row 13 field 3) on the first, every other on the last.
+  for (const r of [12, 13, 14]) for (let f = 0; f < 6; f++) {
+    const owner = r === 13 && f === 3 ? 0 : 2;
+    pieces.forEach((p, k) => assert.equal(num(p[r], f) || 0, k === owner ? num(el[r], f) || 0 : 0, 'piece ' + (k + 1) + ' row ' + r + ' field ' + f));
+  }
+  // An element with an allowables pointer keeps it on piece 1 (CAESAR carries it forward from there).
+  const allow = b0.findIndex((b) => num(b[13], 3) && !num(b[12], 3) && !num(b[13], 5) && !num(b[12], 4) && !num(b[12], 5) && !num(b[14], 2)) + 1;
+  if (allow > 0) {
+    const ba = blocks(edited(EF05, [split(allow, [0.5], [90000])]));
+    assert.deepEqual([num(ba[allow - 1][13], 3), num(ba[allow][13], 3) || 0], [num(b0[allow - 1][13], 3), 0]);
+  }
   // Every other element block is byte-equal.
   assert.deepEqual([...b1.slice(0, 2), ...b1.slice(5)], [...b0.slice(0, 2), ...b0.slice(3)]);
   // CONTROL NUMELT and the RRMAT values (one per element, 6 a row; the pieces repeat the element's value).
@@ -89,6 +98,13 @@ test('generator: SPLIT_ELEMENT refuses a node in use, bad fractions and an eleme
   assert.throws(() => edited(EF05, [split(3, [1], [90000])]), /SYNTHETIC_SPLIT_FRACTIONS/);
   // EF-05 element 40 points at a restraint block and at node names (D:/t/m4e-measure pointer-fill).
   assert.throws(() => edited(EF05, [split(40, [0.5], [90000])]), /SYNTHETIC_SPLIT_FROM_END_DATA:RESTRANT/);
+  // (review round 1, N3) each refusal on its own: node names, displacements, forces, equipment (where a public file has one).
+  for (const [t, r, f, name] of [[EF05, 13, 5, 'NODENAME'], [EF05, 12, 4, 'DISPLMNT'], [EF05, 12, 5, 'FORCMNT'], [RMS, 12, 4, 'DISPLMNT'],
+    [RMS, 12, 5, 'FORCMNT'], [RMS, 14, 2, 'EQUIPMNT'], [EF05, 14, 2, 'EQUIPMNT']]) {
+    const e = blocks(t).findIndex((b) => num(b[r], f) && !num(b[12], 3) && (name === 'NODENAME' || !num(b[13], 5))) + 1;
+    if (e > 0) assert.throws(() => edited(t, [split(e, [0.5], [90000])]), new RegExp('SYNTHETIC_SPLIT_FROM_END_DATA:' + name), name);
+    else assert.notEqual(name, 'NODENAME', 'EF-05 has node names without a restraint block');
+  }
 });
 
 // ---- The report ----
@@ -144,7 +160,7 @@ test('report: the compared total counts each piece\'s element-wide values and on
   const pp = mine.filter((d) => ['PROCESS', 'PIPE_SIZE', 'WALL'].includes(d.category)).length;
   assert.ok(pp > 0 && mine.length > pp);
   const { report: r } = await report(s, edited(EF05, [split(plain, [0.5], [90000])]));
-  assert.equal(r.comparedPropertyCount, unsplit.comparedPropertyCount - mine.length + 2 * pp + 1);
+  assert.equal(r.comparedPropertyCount, unsplit.comparedPropertyCount - mine.length + 2 * pp + 2);
 });
 test('report: pieces of different OD, or a piece stored reversed, hold the whole element under "Not compared"', async () => {
   const od = await report(edited(EF05, values(1)), edited(EF05, [split(1, [0.5], [90000]), field(2, 0, 5, 300)]));
@@ -165,6 +181,55 @@ test('report: a piece vector that no longer adds up gives the one geometry row "
   const { report: r } = await report(EF05, edited(t, [field(2, 0, d, num(b[1][0], d) + 5), field(3, 0, d, num(b[2][0], d) - 5)]));
   const g = r.rows.filter((x) => x.property === 'Split pieces add up to the element');
   assert.deepEqual(g.map((x) => [x.sourceKey, x.targetKey, x.outcome, x.delta]), [['10->30', '10->90000 + 90000->30', 'changed', '5']]);
+});
+test('report: a dog-leg or an overshoot that still adds up gives "Split break points on the element" (review round 1, S1)', async () => {
+  const t = edited(EF05, [split(1, [0.5], [90000])]);
+  const b = blocks(t), d = [2, 3, 4].find((f) => num(b[0][0], f) === 0);
+  // The break node 500 mm sideways: piece 1 +500, piece 2 -500 across the line.
+  const kink = await report(EF05, edited(t, [field(1, 0, d, 500), field(2, 0, d, -500)]));
+  const row = (r, p) => r.rows.filter((x) => x.property === p).map((x) => [x.targetKey, x.outcome, x.delta, x.targetValue]);
+  assert.deepEqual(row(kink.report, 'Split pieces add up to the element'), []);
+  assert.deepEqual(row(kink.report, 'Split break points on the element'), [['10->90000 + 90000->30', 'changed', '500', 'node 90000 500 mm off']]);
+  // Piece 1 = 1.5 x the element, piece 2 = -0.5 x: on the line, past the TO end and back.
+  const e = [2, 3, 4].map((f) => num(blocks(EF05)[0][0], f));
+  const over = await report(EF05, edited(t, [2, 3, 4].flatMap((f, k) => [field(1, 0, f, 1.5 * e[k]), field(2, 0, f, -0.5 * e[k])])));
+  const o = row(over.report, 'Split break points on the element');
+  assert.deepEqual(o.map((x) => [x[0], x[1], x[3]]), [['10->90000 + 90000->30', 'changed', 'node 90000 ' + String(Number((0.5 * Math.hypot(...e)).toFixed(4))) + ' mm off, not in order']]);
+  // A 2-piece split on the line in order gives none (every other test).
+});
+test('report and transfer: a piece shared by two split elements (a tee moved) holds both; the transfer goes on (review round 1, S2)', async () => {
+  // EF-05: two elements from one node; the first is split at 90000, the second is moved to start at 90000.
+  const b0 = blocks(EF05), els = b0.map((b, i) => ({ e: i + 1, from: num(b[0], 0), free: !num(b[12], 3) && !num(b[13], 5) && !num(b[12], 4) && !num(b[12], 5) && !num(b[14], 2) }));
+  const A = els.find((x) => x.free && els.some((y) => y !== x && y.from === x.from)), B = els.find((y) => y !== A && y.from === A.from);
+  const t1 = edited(EF05, [split(A.e, [0.5], [90000])]), bt = blocks(t1), Bn = B.e > A.e ? B.e + 1 : B.e;
+  const t = edited(t1, [field(Bn, 0, 0, 90000), ...[2, 3, 4].map((f) => field(Bn, 0, f, num(bt[Bn - 1][0], f) - num(bt[A.e - 1][0], f)))]);
+  const s = edited(EF05, [field(A.e, 1, 3, 177), field(B.e, 1, 3, 199)]);
+  const { map, report: r } = await report(s, t);
+  assert.equal(map.counts.elements.split, 2);
+  assert.deepEqual(pieceRows(r.rows), []);
+  const held = r.rows.filter((x) => x.family === 'Not compared' && x.property === 'Element');
+  assert.deepEqual(held.map((x) => [x.mapStatus, x.splitHeld]), [['split', 'SPLIT_PIECE_SHARED'], ['split', 'SPLIT_PIECE_SHARED']]);
+  const { result } = await transfer(s, t);
+  assert.deepEqual(result.rows.filter((x) => x.family === 'Not compared' && x.property === 'Element').map((x) => x.reason),
+    [NOT_TRANSFERRED.SPLIT_PIECE_SHARED, NOT_TRANSFERRED.SPLIT_PIECE_SHARED]);
+  assert.match(REASON_TEXT.SPLIT_PIECE_SHARED, /also a piece of another split element/);
+});
+test('transfer: a split held whole is listed with its own code and words, not "no pair in the map" (review round 1, N1)', async () => {
+  const { result } = await transfer(edited(EF05, values(1)), edited(EF05, [split(1, [0.5], [90000]), field(2, 0, 5, 300)]));
+  assert.deepEqual(result.rows.filter((x) => x.family === 'Not compared' && x.property === 'Element').map((x) => [x.sourceKey, x.reason]),
+    [['10->30', NOT_TRANSFERRED.SPLIT_PIECES_SIZE_DIFFERS]]);
+  for (const code of ['SPLIT_PIECES_SIZE_DIFFERS', 'SPLIT_PIECE_REVERSED']) assert.match(REASON_TEXT[code], /split this element/);
+});
+test('transfer: a split with a restraint value and a rigid added in the same run: every stage writes, proof green (review round 1, N4)', async () => {
+  const s = edited(EF05, [...values(1), { kind: 'SECTION_FIELD', section: 'RESTRANT', row: 0, field: 2, value: 1000000 }]);
+  const t = edited(EF05, [{ kind: 'AUX_RECORD_DELETE', section: 'RIGID', element: 2 }, split(1, [0.5], [90000])]);
+  const { result } = await transfer(s, t);
+  const w = result.rows.filter((r) => r.state === 'WRITE');
+  assert.equal(w.filter((r) => /^split · piece/.test(r.mapStatus || '')).length, 6);
+  assert.ok(w.some((r) => r.family === 'Restraints'), 'the restraint value');
+  assert.ok(w.some((r) => r.family === 'Rigids' && r.property === 'Rigid presence'), 'the rigid added');
+  assert.deepEqual(failed(result.proof), []);
+  assert.ok(result.proof.checks.some((c) => c.id === 'split' && c.ok));
 });
 test('report: merged elements (SOURCE split, TARGET not) are still listed under "Not compared"', async () => {
   const { map, report: r } = await report(edited(EF05, [split(1, [0.5], [90000])]), EF05);

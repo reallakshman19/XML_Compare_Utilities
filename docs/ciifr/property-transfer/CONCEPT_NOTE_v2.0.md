@@ -15,7 +15,7 @@ values compared and written per piece, end data held; no engine change) is built
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
 | 11 Dec | "Yes, build it" (to: "Should element-wide values be copied to every piece of a split element?") | M4e (`step7/mct/M4E-PLAN.md`): no public pair has a split, merged or ambiguous element; ELEMENTS rows 1-11 hold every value on every element, so a CAESAR break gives each piece its own copy. Element-wide values are compared and written per piece; pieces of more than one OD or stored against the element hold it; end data is held; merged and ambiguous stay held (§5.6). |
-| 11 Dec | "can you work in auto mode and proceed. Merge approved. follow the plan" | M4e built, reviewed and merged in one run. |
+| 11 Dec | "can you work in auto mode and proceed. Merge approved. follow the plan" | M4e built, pushed and reviewed without stopping; merge approved by the Owner. |
 | 8 Dec | "Plan step 1" | M4d measured and planned (`step7/mct/M4D-PLAN.md`): no public pair, and no pair CAESAR II wrote, has a rigid added or removed; a rigid is one RIGID row (weight, type code), its element's pointer (ELEMENTS row 13, field 2) is its row number, CONTROL row 2 field 2 is the row count; CAESAR II's own files keep the rows out of element order; no engine route adds or removes a rigid. |
 | 8 Dec | "Build on synthetic" | Built on synthetic pairs (EF-05 and BM2 with rigids added and deleted by the synthetic pair maker), without a pair CAESAR II wrote; the plan's other recommendations: engine change E3 as new engine files only (no existing engine file changed), a new row appended after the last one, SOURCE's weight and type copied, removals only with the remove box. §7.2, §7.4, §7.5. |
 | 7 Dec | "Yes, plan M4b" | M4b measured and planned (`step7/mct/M4B-PLAN.md`): no file CAESAR II wrote has an empty restraint block, and the engine's existing Writer 2 delete, called with only the removals that empty their block, takes every such public block out (its validator passes), so engine change E1 is not needed. |
@@ -231,15 +231,19 @@ with each piece, one 1:1 row per piece for the engine (`report.js` `splitPieces`
 - **Compared per piece:** the Process and Pipe size and wall families. A piece row says `split · piece i of n`. Every
   value but OD can be ticked and is written to its piece by Writer 1B; OD is compared, not written
   (`SPLIT_PIECE_OD_NOT_WRITTEN`).
-- **Geometry:** the engine's per-piece length and vector rows are left out (and out of the compared count); one row,
-  "Split pieces add up to the element", compares the sum of the piece vectors with the SOURCE vector (0.01 mm).
+- **Geometry:** the engine's per-piece length and vector rows are left out (and out of the compared count); two rows
+  replace them (0.01 mm): "Split pieces add up to the element" (the sum of the piece vectors against the SOURCE vector) and
+  (review round 1, S1) "Split break points on the element" (every break point on the SOURCE segment, in order: a dog-leg
+  or a piece running past an end and back adds up but is not the same pipe).
 - **Held** (`SPLIT_ELEMENT_END_DATA_HELD`, one row per family that either side has on the element): rigids, SIF & tees,
   bends, reducers, flanges, allowables. Each belongs to one end or is carried by a pointer; compared per piece they gave
   false differences (a SIF on piece 2 read as "only in SOURCE" against piece 1).
 - **Not affected:** restraints and node names (compared per node by the engine), displacements, forces, hangers, nozzles
   and equipment (per node pair of the map). A node only TARGET has (the break node) is listed as such.
-- **The whole element held** (listed under "Not compared" with its code): pieces of more than one OD
-  (`SPLIT_PIECES_SIZE_DIFFERS`, a reducer put in) or a piece stored against the element (`SPLIT_PIECE_REVERSED`).
+- **The whole element held** (listed under "Not compared" with its code, which the transfer list repeats): pieces of more
+  than one OD (`SPLIT_PIECES_SIZE_DIFFERS`, a reducer put in), a piece stored against the element (`SPLIT_PIECE_REVERSED`),
+  or (review round 1, S2) a piece that is also a piece of another split element (`SPLIT_PIECE_SHARED`, e.g. a tee moved to
+  a new node in TARGET: one TARGET field would get two SOURCE values).
 - **Merged and ambiguous** elements stay listed and held: the SOURCE pieces could disagree, and choosing one is a guess.
 
 ### 5.7 Map statuses
@@ -873,7 +877,8 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   and validator, bytes removed, pointers moved) and (review round 2) `blocksKept`: each removal whose emptied block stays,
   node by node, with its code, also when no block is taken out.
 - (Revision 4.3, M4e) On a split element: `SPLIT_ELEMENT_END_DATA_HELD` (its rigid, SIF, bend, reducer, flange or
-  allowables) and `SPLIT_PIECE_OD_NOT_WRITTEN`. The proof adds one line when the map has split elements: every split
+  allowables) and `SPLIT_PIECE_OD_NOT_WRITTEN`; a split held whole: `SPLIT_PIECES_SIZE_DIFFERS`, `SPLIT_PIECE_REVERSED`,
+  `SPLIT_PIECE_SHARED`. The proof adds one line when the map has split elements: every split
   element has the same pieces (numbers, FROM and TO, in order) on the new TARGET, or `SPLIT_PIECE_NOT_AS_PLANNED`; each
   written piece row is proved "same" by the re-compare and every other byte by the byte check (§7.4).
 - (Revision 4.2, M4d) A rigid not added or removed says why: `REMOVAL_NOT_CHOSEN` (only TARGET has it, the box is off;
@@ -1295,6 +1300,10 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.3, review round 1 (11 Dec 2026, PR #343):** S1 the break points of a split must lie on the element, in order (a
+  second geometry row); S2 a piece of two split elements holds both (`SPLIT_PIECE_SHARED`); N1 a split held whole names
+  its code in the transfer list, with words; N2 the limitation text; N3 the generator keeps the allowables pointer on the
+  first piece and refuses displacements, forces and equipment; N4 tests; N5 §0 wording.
 - **4.3 (11 Dec 2026, M4e):** split elements (§5.6): element-wide values compared and written per piece, one geometry
   sum row, end data held, splits of more than one OD or with a reversed piece held whole; merged and ambiguous unchanged;
   never written (§7.2); codes and the proof's split line (§7.4, §7.5); M4e in §11; tests and breaks (§12.2, §12.3). No

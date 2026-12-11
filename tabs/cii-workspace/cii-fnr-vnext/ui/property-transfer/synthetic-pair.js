@@ -12,13 +12,16 @@
  *                                               hanger node fields)
  *   { kind:'REVERSE_ELEMENT', element }         stores the element TO->FROM (ends swapped, delta negated)
  *   { kind:'SPLIT_ELEMENT', element, at:[0.5], nodes:[n] }   breaks the element at the fractions `at` (0 < a < 1, rising)
- *                                               into pieces through the new nodes, as a CAESAR break does (note §5.6, M4e):
+ *                                               into pieces through the new nodes, like a CAESAR break (note §5.6, M4e):
  *                                               every piece keeps the element's rows 1-11, the deltas are shared in
- *                                               proportion, the last piece (the TO end) keeps the pointers (rows 12-14) and
- *                                               the others point to nothing; CONTROL NUMELT and the RRMAT values of
- *                                               MISCEL_1 grow by one per new piece. Refused for an element with a restraint
- *                                               block or node names (those can hold the FROM node, which the last piece
- *                                               no longer has).
+ *                                               proportion, CONTROL NUMELT and the RRMAT values of MISCEL_1 grow by one per
+ *                                               new piece. Pointers (rows 12-14): the allowables pointer stays on the first
+ *                                               piece (CAESAR carries it forward from there); every other pointer moves to
+ *                                               the last piece (the TO end), right for a bend or SIF at the TO node and a
+ *                                               simplification for a rigid, reducer or flange (the report holds all of
+ *                                               these on a split element). Refused for an element with a restraint block,
+ *                                               node names, displacements, forces or equipment (their records name nodes,
+ *                                               which can be the FROM node, which the last piece no longer has).
  * Auxiliary records an element points to (sections BEND, REDUCERS, FLANGES, ALLOWBLS, DISPLMNT, FORCMNT, EQUIPMNT, RIGID):
  *   { kind:'AUX_RECORD_FIELD', section, element, row, field, value }  a field of the record the element points to
  *   { kind:'AUX_POINTER_SET', section, element, pointer }             the element's pointer (0 = no record)
@@ -225,7 +228,9 @@ function renumberMiscel(lines, edit) {
 
 // M4e: SPLIT_ELEMENT (see the header). Pointer rows 12-14 of the element block; RESTRANT (row 12 field 3) and NODENAME
 // (row 13 field 5) can hold the FROM node, so an element with either is refused.
-const SPLIT_REFUSED_POINTERS = Object.freeze([[12, 3, 'RESTRANT'], [13, 5, 'NODENAME']]);
+const SPLIT_REFUSED_POINTERS = Object.freeze([[12, 3, 'RESTRANT'], [13, 5, 'NODENAME'], [12, 4, 'DISPLMNT'], [12, 5, 'FORCMNT'],
+  [14, 2, 'EQUIPMNT']]);
+const SPLIT_FIRST_PIECE_POINTERS = Object.freeze(['13:3']);   // ALLOWBLS, carried forward from where it is defined
 function splitElement(lines, edit) {
   const el = elementAt(lines, edit.element), at = edit.at || [0.5], nodes = (edit.nodes || []).map(Number);
   if (at.length !== nodes.length || !at.length || at.some((a, i) => !(a > (i ? at[i - 1] : 0) && a < 1))) throw new Error('SYNTHETIC_SPLIT_FRACTIONS');
@@ -238,9 +243,12 @@ function splitElement(lines, edit) {
     const rows = [...block];
     writeField(rows, 0, 0, from); writeField(rows, 0, 1, ends[k + 1]);
     delta.forEach((d, i) => writeField(rows, 0, 2 + i, d * (cuts[k + 1] - cuts[k])));
-    if (k < nodes.length) for (const r of [12, 13, 14]) {
+    for (const r of [12, 13, 14]) {
       const count = Math.floor((rows[r].length - 2) / WIDTH);
-      for (let f = 0; f < count; f++) if (readField(rows[r], f)) writeInteger(rows, r, f, 0);
+      for (let f = 0; f < count; f++) {
+        const keep = SPLIT_FIRST_PIECE_POINTERS.includes(r + ':' + f) ? k === 0 : k === nodes.length;
+        if (!keep && readField(rows[r], f)) writeInteger(rows, r, f, 0);
+      }
     }
     return rows;
   });

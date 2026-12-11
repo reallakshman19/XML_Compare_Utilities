@@ -89,6 +89,9 @@ export const NOT_TRANSFERRED = Object.freeze({
   HELD_PAIRING: 'HELD_PAIRING',                             // the report held the row (§6.1, §6.2.3)
   SPLIT_ELEMENT_END_DATA_HELD: 'SPLIT_ELEMENT_END_DATA_HELD', // M4e: end data of a split element is held (§5.6)
   SPLIT_PIECE_OD_NOT_WRITTEN: 'SPLIT_PIECE_OD_NOT_WRITTEN',   // M4e: OD is compared on each piece, not written there (§5.6)
+  SPLIT_PIECES_SIZE_DIFFERS: 'SPLIT_PIECES_SIZE_DIFFERS',     // M4e: a split held whole: its pieces differ in OD
+  SPLIT_PIECE_REVERSED: 'SPLIT_PIECE_REVERSED',               // M4e: a split held whole: a piece is stored against it
+  SPLIT_PIECE_SHARED: 'SPLIT_PIECE_SHARED',                   // M4e (review round 1, S2): a piece of two split elements
   NOT_MAPPED: 'NOT_MAPPED',
   OWNER_REVERSED_NOT_TICKED: 'OWNER_REVERSED_NOT_TICKED',   // an element stored reversed needs its own tick (§7.2)
   NOT_PICKED: 'NOT_PICKED',                                 // its family was not picked (listed in the CSV only)
@@ -196,7 +199,8 @@ export function planTransfer(context, report, picks = {}) {
     const key = keys[i];
     const listed = (reason) => ({ key, row, state: 'NOT_TRANSFERRED', reason, operationId: null });
     if (row.outcome === OUTCOME.SAME) return { key, row, state: 'SAME', reason: null, operationId: null };
-    if (row.family === 'Not compared') return listed(NOT_TRANSFERRED.NOT_MAPPED);
+    // M4e (review round 1, N1): a split held whole names its own code.
+    if (row.family === 'Not compared') return listed(NOT_TRANSFERRED[row.splitHeld] || NOT_TRANSFERRED.NOT_MAPPED);
     if (!families.has(row.family) && TRANSFER_FAMILIES.includes(row.family)) return { key, row, state: 'NOT_PICKED', reason: null, operationId: null };
     if (row.family === 'Geometry') return listed(NOT_TRANSFERRED.GEOMETRY_NEVER_WRITTEN);
     if (!TRANSFER_FAMILIES.includes(row.family)) return listed(NOT_TRANSFERRED.NO_WRITER_FAMILY);

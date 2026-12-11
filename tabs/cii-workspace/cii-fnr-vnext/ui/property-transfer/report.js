@@ -73,7 +73,7 @@ export const REPORT_LIMITS = Object.freeze([
   'The fields of a bend on a reversed element are held: the bend belongs to the TO end, so its fields do not line up; whether the bend exists is compared.',
   'Bend type codes and angle codes (e.g. -2.0202) are compared as stored; their meaning is not mapped.',
   'Only elements the map marks mapped, reversed or split are compared; merged, ambiguous and not-mapped elements are listed under "Not compared".',
-  'A split element (TARGET broke it into pieces, M4e) is compared piece by piece for its element-wide values (temperatures, pressures, densities, insulation, corrosion, OD and wall: every piece holds its own copy); OD is not written to a piece. Its pieces must add up to it (one geometry row, 0.01 mm), be of one OD and keep its direction, or it is listed under "Not compared" (SPLIT_PIECES_SIZE_DIFFERS, SPLIT_PIECE_REVERSED). Its rigids, SIF & tees, bends, reducers, flanges and allowables are held (SPLIT_ELEMENT_END_DATA_HELD): they belong to one end or are carried by a pointer, so they are not compared per piece. Restraints and node names are compared per node, as for every element.',
+  'A split element (TARGET broke it into pieces, M4e) is compared piece by piece for its element-wide values (temperatures, pressures, densities, insulation, corrosion, OD and wall: every piece holds its own copy); OD is not written to a piece. Two geometry rows check its pieces (0.01 mm): they add up to it, and every break point lies on it, in order; a piece that does not shows as a geometry difference. Its pieces must be of one OD, keep its direction and belong to no other split element, or it is listed under "Not compared" (SPLIT_PIECES_SIZE_DIFFERS, SPLIT_PIECE_REVERSED, SPLIT_PIECE_SHARED). Its rigids, SIF & tees, bends, reducers, flanges and allowables are held (SPLIT_ELEMENT_END_DATA_HELD): they belong to one end or are carried by a pointer, so they are not compared per piece. Restraints and node names are compared per node, as for every element.',
   'Restraint type codes are compared as codes; their meaning is not mapped.',
   'Node position is compared in the map frame (plant COORDS, or the anchor pose); element vectors are compared as stored, without the pose rotation.',
   '"same" rows are counted per family, not listed.',
@@ -98,8 +98,22 @@ const SPLIT_PIECE_FAMILIES = new Set(['Process', 'Pipe size and wall']);
 // The element-keyed families held on a split element: tied to one end or carried by a pointer (note §5.6).
 const SPLIT_HELD_FAMILIES = Object.freeze(['Rigids', 'SIF & tees', 'Bends', 'Reducers', 'Flanges', 'Allowables']);
 export const SPLIT_CODES = Object.freeze({ END_DATA_HELD: 'SPLIT_ELEMENT_END_DATA_HELD', SIZE_DIFFERS: 'SPLIT_PIECES_SIZE_DIFFERS',
-  REVERSED: 'SPLIT_PIECE_REVERSED' });
+  REVERSED: 'SPLIT_PIECE_REVERSED', SHARED: 'SPLIT_PIECE_SHARED' });
+const SPLIT_HELD_WHY = Object.freeze({ [SPLIT_CODES.SIZE_DIFFERS]: 'the pieces differ in OD',
+  [SPLIT_CODES.REVERSED]: 'a piece is stored against the element', [SPLIT_CODES.SHARED]: 'a piece is also a piece of another split element' });
 export const SPLIT_SUM_PROPERTY = 'Split pieces add up to the element';
+// (Review round 1, S1) The break points must lie on the SOURCE element, in order: pieces that add up but turn off the line
+// (a dog-leg) or run past an end and back are a geometry difference, never "same".
+export const SPLIT_LINE_PROPERTY = 'Split break points on the element';
+
+/** (Review round 1, S2) TARGET elements that are a piece of more than one split element (e.g. a tee moved to a new node). */
+export function sharedSplitPieces(map) {
+  const uses = new Map();
+  for (const e of map.elements) {
+    if (e.status === ELEMENT_STATUS.SPLIT) for (const n of e.targetElements || []) uses.set(n, (uses.get(n) || 0) + 1);
+  }
+  return new Set([...uses].filter(([, k]) => k > 1).map(([n]) => n));
+}
 const edgesByNumber = (graph) => new Map((graph.edges || []).map((edge) => [Number(edge.parsedElementIndex) + 1, edge]));
 
 /**
@@ -107,7 +121,7 @@ const edgesByNumber = (graph) => new Map((graph.edges || []).map((edge) => [Numb
  * A piece stored against the path is a reversed piece; pieces of more than one OD are a size change (a reducer TARGET put in).
  * output: { source (SOURCE edge), pieces (TARGET edges), held: null | SPLIT_CODES value }.
  */
-export function splitPieces(e, pairs, sEdges, tEdges) {
+export function splitPieces(e, pairs, sEdges, tEdges, shared = new Set()) {
   const s = sEdges.get(e.sourceElement);
   if (!s || `${s.from}->${s.to}` !== e.source) refuse('CIIFR_REPORT_ELEMENT_ORDER_MISMATCH', 'SOURCE ' + e.sourceElement);
   const pieces = (e.targetElements || []).map((n, i) => {
@@ -122,7 +136,8 @@ export function splitPieces(e, pairs, sEdges, tEdges) {
   }
   const od = pieces.map((t) => Number(t.diameter));
   const differs = od.some((d) => !(Math.abs(d - od[0]) <= GEOMETRY_TOLERANCE_MM));
-  return { source: s, pieces, held: reversed ? SPLIT_CODES.REVERSED : differs ? SPLIT_CODES.SIZE_DIFFERS : null };
+  const sharing = (e.targetElements || []).some((n) => shared.has(n));
+  return { source: s, pieces, held: sharing ? SPLIT_CODES.SHARED : reversed ? SPLIT_CODES.REVERSED : differs ? SPLIT_CODES.SIZE_DIFFERS : null };
 }
 
 export function mapToCorrespondence(map, sourceGraph, targetGraph) {
@@ -134,13 +149,13 @@ export function mapToCorrespondence(map, sourceGraph, targetGraph) {
       status: 'LOCKED', authority: AUTHORITY, basisMethod: AUTHORITY,
       evidence: { mapStatus: row.status, decidedBy: row.decidedBy, rule: row.rule || null } };
   });
-  const sEdges = edgesByNumber(sourceGraph), tEdges = edgesByNumber(targetGraph);
+  const sEdges = edgesByNumber(sourceGraph), tEdges = edgesByNumber(targetGraph), shared = sharedSplitPieces(map);
   const elementRows = [];
   for (const e of map.elements) {
     // M4e: a split element is one 1:1 row per piece (the engine compares each piece against the SOURCE element); a held
     // split gives none (listed under "Not compared").
     if (e.status === ELEMENT_STATUS.SPLIT) {
-      const split = splitPieces(e, pairs, sEdges, tEdges);
+      const split = splitPieces(e, pairs, sEdges, tEdges, shared);
       if (split.held) continue;
       split.pieces.forEach((t, i) => elementRows.push({ correspondenceId: `ciifr-element:${split.source.elementId}:${t.elementId}`,
         kind: 'ELEMENT', sourceElementId: split.source.elementId, targetElementIds: [t.elementId], status: 'HIGH', authority: AUTHORITY,
@@ -285,9 +300,9 @@ function reportFromContext(context, options) {
   };
   // M4e: the split elements of the map, their pieces, and whether each is held.
   const pairsOfMap = nodeCorrespondence(map);
-  const sEdgesByNumber = edgesByNumber(sourceGraph), tEdgesByNumber = edgesByNumber(targetGraph);
+  const sEdgesByNumber = edgesByNumber(sourceGraph), tEdgesByNumber = edgesByNumber(targetGraph), sharedPieces = sharedSplitPieces(map);
   const splitOf = new Map(map.elements.filter((e) => e.status === ELEMENT_STATUS.SPLIT)
-    .map((e) => [e, splitPieces(e, pairsOfMap, sEdgesByNumber, tEdgesByNumber)]));
+    .map((e) => [e, splitPieces(e, pairsOfMap, sEdgesByNumber, tEdgesByNumber, sharedPieces)]));
   const isSplitRow = (corrRow) => corrRow?.evidence?.mapElementStatus === ELEMENT_STATUS.SPLIT;
   let splitEngineRowsLeftOut = 0, splitSumRows = 0;
   const mapElementStatus = (mapEl) => {
@@ -461,6 +476,28 @@ function reportFromContext(context, options) {
         delta: String(round4(distance)), sourceWitness: 'ΔX ' + round4(residual[0]) + ' ΔY ' + round4(residual[1]) + ' ΔZ ' + round4(residual[2]),
         targetWitness: '' });
     }
+    // (Review round 1, S1) Each break point (the end of piece k, from the element's FROM node) on the SOURCE line, in order:
+    // its distance from the segment, and its place along it rising.
+    const length2 = sv.reduce((a, v) => a + v * v, 0), length = Math.sqrt(length2);
+    const at = [0, 0, 0], offsets = [];
+    let before = 0, outOfOrder = false;
+    split.pieces.slice(0, -1).forEach((t) => {
+      [t.dx, t.dy, t.dz].forEach((v, k) => { at[k] += Number(v); });
+      const along = length2 > 0 ? at.reduce((a, v, k) => a + v * sv[k], 0) / length2 : 0;
+      const on = Math.min(1, Math.max(0, along));
+      offsets.push({ node: String(t.to), off: Math.hypot(...at.map((v, k) => v - on * sv[k])) });
+      if (!(along > before) || along >= 1) outOfOrder = true;
+      before = along;
+    });
+    const worst = Math.max(0, ...offsets.map((o) => o.off));
+    const lineOutcome = worst > GEOMETRY_TOLERANCE_MM || outOfOrder ? OUTCOME.CHANGED : OUTCOME.SAME;
+    bump('Geometry', lineOutcome);
+    splitSumRows += 1;
+    if (lineOutcome !== OUTCOME.SAME) {
+      rows.push({ family: 'Geometry', property: SPLIT_LINE_PROPERTY, ...base, outcome: lineOutcome, sourceValue: 'on the element, in order',
+        targetValue: offsets.map((o) => 'node ' + o.node + ' ' + round4(o.off) + ' mm off').join(', ') + (outOfOrder ? ', not in order' : ''),
+        delta: String(round4(worst)), sourceWitness: 'length ' + round4(length) + ' mm', targetWitness: '' });
+    }
     for (const family of SPLIT_HELD_FAMILIES) {
       const inSource = hasRecord(family, 0, e.sourceElement);
       const withRecord = e.targetElements.map((n, i) => (hasRecord(family, 1, n) ? i + 1 : 0)).filter(Boolean);
@@ -570,8 +607,8 @@ function reportFromContext(context, options) {
     rows.push({ family: 'Not compared', property: 'Element', sourceKey: e.source, targetKey: e.target || (e.targetPath || []).join(' + '),
       sourceElement: e.sourceElement, targetElement: e.targetElement ?? null,
       mapStatus: e.status, outcome: OUTCOME.NOT_MAPPED, sourceValue: '', targetValue: '', delta: '',
-      sourceWitness: split ? split.held + (split.held === SPLIT_CODES.REVERSED ? ' (a piece is stored against the element)'
-        : ' (the pieces differ in OD)') : e.reason || '', targetWitness: '' });
+      sourceWitness: split ? split.held + ' (' + SPLIT_HELD_WHY[split.held] + ')' : e.reason || '', targetWitness: '',
+      ...(split ? { splitHeld: split.held } : {}) });
   }
   const targetOnlyElements = new Set(map.elements.filter((e) => e.targetElement).map((e) => e.targetElement));
   for (const edge of targetDoc.graph.edges) {
