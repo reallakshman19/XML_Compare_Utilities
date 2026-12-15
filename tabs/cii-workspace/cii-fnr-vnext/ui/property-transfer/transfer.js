@@ -87,6 +87,11 @@ export const NOT_TRANSFERRED = Object.freeze({
   RIGID_SOURCE_ROW_REQUIRED: 'RIGID_SOURCE_ROW_REQUIRED',
   STRUCTURAL_M4: 'STRUCTURAL_M4',                           // presence rows and structural operations (new/removed records)
   HELD_PAIRING: 'HELD_PAIRING',                             // the report held the row (§6.1, §6.2.3)
+  SPLIT_ELEMENT_END_DATA_HELD: 'SPLIT_ELEMENT_END_DATA_HELD', // M4e: end data of a split element is held (§5.6)
+  SPLIT_PIECE_OD_NOT_WRITTEN: 'SPLIT_PIECE_OD_NOT_WRITTEN',   // M4e: OD is compared on each piece, not written there (§5.6)
+  SPLIT_PIECES_SIZE_DIFFERS: 'SPLIT_PIECES_SIZE_DIFFERS',     // M4e: a split held whole: its pieces differ in OD
+  SPLIT_PIECE_REVERSED: 'SPLIT_PIECE_REVERSED',               // M4e: a split held whole: a piece is stored against it
+  SPLIT_PIECE_SHARED: 'SPLIT_PIECE_SHARED',                   // M4e (review round 1, S2): a piece of two split elements
   NOT_MAPPED: 'NOT_MAPPED',
   OWNER_REVERSED_NOT_TICKED: 'OWNER_REVERSED_NOT_TICKED',   // an element stored reversed needs its own tick (§7.2)
   NOT_PICKED: 'NOT_PICKED',                                 // its family was not picked (listed in the CSV only)
@@ -194,11 +199,15 @@ export function planTransfer(context, report, picks = {}) {
     const key = keys[i];
     const listed = (reason) => ({ key, row, state: 'NOT_TRANSFERRED', reason, operationId: null });
     if (row.outcome === OUTCOME.SAME) return { key, row, state: 'SAME', reason: null, operationId: null };
-    if (row.family === 'Not compared') return listed(NOT_TRANSFERRED.NOT_MAPPED);
+    // M4e (review round 1, N1): a split held whole names its own code.
+    if (row.family === 'Not compared') return listed(NOT_TRANSFERRED[row.splitHeld] || NOT_TRANSFERRED.NOT_MAPPED);
     if (!families.has(row.family) && TRANSFER_FAMILIES.includes(row.family)) return { key, row, state: 'NOT_PICKED', reason: null, operationId: null };
     if (row.family === 'Geometry') return listed(NOT_TRANSFERRED.GEOMETRY_NEVER_WRITTEN);
     if (!TRANSFER_FAMILIES.includes(row.family)) return listed(NOT_TRANSFERRED.NO_WRITER_FAMILY);
-    if (row.outcome === OUTCOME.HELD) return listed(NOT_TRANSFERRED.HELD_PAIRING);
+    // M4e (note §5.6): on a split element (map status "split ..."), the held end data says so, and OD is not written to a piece.
+    const split = /^split/.test(row.mapStatus || '');
+    if (row.outcome === OUTCOME.HELD) return listed(split ? NOT_TRANSFERRED.SPLIT_ELEMENT_END_DATA_HELD : NOT_TRANSFERRED.HELD_PAIRING);
+    if (split && row.property === 'OD') return listed(NOT_TRANSFERRED.SPLIT_PIECE_OD_NOT_WRITTEN);
     if (row.outcome === OUTCOME.NOT_MAPPED) return listed(NOT_TRANSFERRED.NOT_MAPPED);
     // M4d: a rigid added (only in SOURCE) or removed (only in TARGET) is written by the rigid stage (planRigids, E3) before any
     // other write; here it is only ticked or not, and waits for that stage.
@@ -1078,6 +1087,15 @@ export async function proveTransfer({ context, report, planned, written, sourceB
     // (2) the same node pairs, then the re-compare: every written row "same", nothing newly different.
     const pairsBefore = JSON.stringify([...nodeCorrespondence(context.map)]), pairsAfter = JSON.stringify([...nodeCorrespondence(after.map)]);
     check('pairs', pairsBefore === pairsAfter && reloaded.changed.length === 0, 'The map gives the same node pairs on the new TARGET');
+    // M4e (note §5.6): every split element is split as before on the new TARGET: the same pieces (numbers, FROM and TO) in the
+    // same order. Each written piece row is then proved "same" by the re-compare, and every byte outside the written spans by (3).
+    const splitsOf = (m) => m.elements.filter((e) => e.status === 'split').map((e) => [e.sourceElement, e.targetPath, e.targetElements]);
+    const splitBefore = splitsOf(context.map);
+    if (splitBefore.length) {
+      const asBefore = JSON.stringify(splitBefore) === JSON.stringify(splitsOf(after.map));
+      check('split', asBefore, 'Split elements: ' + splitBefore.length + ', '
+        + (asBefore ? 'the same pieces as before' : 'SPLIT_PIECE_NOT_AS_PLANNED (the pieces are not as before)'));
+    }
     after.report = await buildCompareReport({ map: after.map, source: newContext.source, target: newContext.target },
       { context: newContext, createdAt: report.createdAt });
     const keysAfter = transferRowKeys(after.report);

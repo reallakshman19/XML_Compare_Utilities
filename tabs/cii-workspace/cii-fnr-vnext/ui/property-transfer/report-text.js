@@ -41,6 +41,8 @@ export function restraintStructure(report) {
 
 export function transferTickable(row) {
   if (!TRANSFER_FAMILIES.includes(row.family)) return false;
+  // M4e (note §5.6): on a piece of a split element OD is compared, not written.
+  if (/^split/.test(row.mapStatus || '') && row.property === 'OD') return false;
   // M4a: the restraint presence rows are the add and remove ticks; M4d: the rigid presence rows too. Every other presence row
   // is still not written.
   if (/presence$/i.test(row.property)) {
