@@ -73,12 +73,11 @@ test('generator: SPLIT_ELEMENT gives chained pieces, deltas in proportion, rows 
     const owner = r === 13 && f === 3 ? 0 : 2;
     pieces.forEach((p, k) => assert.equal(num(p[r], f) || 0, k === owner ? num(el[r], f) || 0 : 0, 'piece ' + (k + 1) + ' row ' + r + ' field ' + f));
   }
-  // An element with an allowables pointer keeps it on piece 1 (CAESAR carries it forward from there).
-  const allow = b0.findIndex((b) => num(b[13], 3) && !num(b[12], 3) && !num(b[13], 5) && !num(b[12], 4) && !num(b[12], 5) && !num(b[14], 2)) + 1;
-  if (allow > 0) {
-    const ba = blocks(edited(EF05, [split(allow, [0.5], [90000])]));
-    assert.deepEqual([num(ba[allow - 1][13], 3), num(ba[allow][13], 3) || 0], [num(b0[allow - 1][13], 3), 0]);
-  }
+  // An element with an allowables pointer keeps it on piece 1 (CAESAR carries it forward from there). No public element
+  // has one on its own, so element 3 is given one here first (the generator reads pointer fields only).
+  assert.equal(num(el[13], 3) || 0, 0);
+  const ba = blocks(edited(EF05, [field(3, 13, 3, 7), split(3, [0.5], [90000])]));
+  assert.deepEqual([num(ba[2][13], 3), num(ba[3][13], 3) || 0], [7, 0]);
   // Every other element block is byte-equal.
   assert.deepEqual([...b1.slice(0, 2), ...b1.slice(5)], [...b0.slice(0, 2), ...b0.slice(3)]);
   // CONTROL NUMELT and the RRMAT values (one per element, 6 a row; the pieces repeat the element's value).
@@ -104,6 +103,12 @@ test('generator: SPLIT_ELEMENT refuses a node in use, bad fractions and an eleme
     const e = blocks(t).findIndex((b) => num(b[r], f) && !num(b[12], 3) && (name === 'NODENAME' || !num(b[13], 5))) + 1;
     if (e > 0) assert.throws(() => edited(t, [split(e, [0.5], [90000])]), new RegExp('SYNTHETIC_SPLIT_FROM_END_DATA:' + name), name);
     else assert.notEqual(name, 'NODENAME', 'EF-05 has node names without a restraint block');
+  }
+  // Each refused pointer made on a plain element here (the public files have no displacement, force or equipment element on
+  // its own), so every refusal is checked whatever the files hold; the element without it splits.
+  assert.equal(blocks(edited(EF05, [split(3, [0.5], [90000])])).length, blocks(EF05).length + 1);
+  for (const [r, f, name] of [[12, 3, 'RESTRANT'], [13, 5, 'NODENAME'], [12, 4, 'DISPLMNT'], [12, 5, 'FORCMNT'], [14, 2, 'EQUIPMNT']]) {
+    assert.throws(() => edited(EF05, [field(3, r, f, 1), split(3, [0.5], [90000])]), new RegExp('SYNTHETIC_SPLIT_FROM_END_DATA:' + name + '$'), name);
   }
 });
 
