@@ -332,6 +332,8 @@ test('words: every new-block refusal in words; the result names each new block; 
   assert.doesNotMatch(REASON_TEXT[NO_SINGLE_BLOCK], /later/);
   const P = 'tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js';
   assert.equal(sha(readFileSync(new URL(P, root))), sha(readFileSync(new URL('docs/' + P, root))));
-  const view = text(P);
-  assert.match(view, /'New restraint block\(s\): ' \+ blocks\.slice\(0, 12\)\.map\(\(b\) => 'node ' \+ b\.node \+ ' on element ' \+ b\.element/);
+  // Close M4 (U3): the result line comes from structuralResultLines.
+  const { structuralResultLines } = await import('../' + P);
+  assert.deepEqual(structuralResultLines({ rows: [], audit: { newBlocks: { blocks: [{ node: 240, element: '230-240', pointer: 7 }] } } }),
+    ['New restraint block(s): node 240 on element 230-240 (block 7)']);
 });
