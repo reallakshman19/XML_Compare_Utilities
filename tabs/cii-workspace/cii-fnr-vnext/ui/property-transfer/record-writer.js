@@ -72,9 +72,9 @@ export function formatLike(before, value) {
     if (token === null) return null;
   } else {
     token = formatCiiWriterSig6(value);
-    // (engine fix F1) The engine's print now gives an exact E token where its 6 significant digits cannot hold a value from
-    // 1e-6 to 1e9 (it printed E only outside that range before); a fixed field keeps its own style, so such a value stays
-    // refused here, as before.
+    // (engine fix F1) The engine's print now gives an exact E token for a value from 1e-6 to 1e9 that its 6 decimals (below
+    // 1) or 6 significant digits (above) cannot hold (it printed E only outside that range before); a fixed field keeps its
+    // own style, so such a value stays refused here, as before.
     const f1E = /E/i.test(token) && Math.abs(value) >= 1e-6 && Math.abs(value) < 1e9;
     if (f1E || parseFortranNumber(token) !== value || token.length > width || (token.length === width && gap)) return null;
   }

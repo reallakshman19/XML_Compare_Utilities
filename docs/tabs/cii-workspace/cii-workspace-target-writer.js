@@ -96,6 +96,13 @@ function exponential(value) {
   return `${mantissa}E${sign}${String(Math.abs(exponent)).padStart(2, '0')}`;
 }
 
+// The writers' after-write checks accept a read-back within 1e-9, or within a 1e-12 share of the number (sameNumber in
+// cii-workspace-writer-validation.js and cii-workspace-writer1c-validation.js, in either order of the two numbers).
+function acceptedByWriterChecks(token, number) {
+  const back = Number(token);
+  return Math.abs(back - number) <= Math.max(1e-9, Math.max(Math.abs(back), Math.abs(number)) * 1e-12);
+}
+
 export function formatCiiWriterSig6(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) throw new Error('CII_WRITER_NONFINITE_VALUE');
@@ -105,10 +112,11 @@ export function formatCiiWriterSig6(value) {
   const integerDigits = absolute < 1.0 ? 0 : String(Math.trunc(absolute)).length;
   const fixed = absolute < 1.0 ? number.toFixed(6) : number.toFixed(Math.max(1, 6 - integerDigits));
   // (CIIFR F1) A small value the 6 decimals cannot hold (a fluid density 1.099000E-04 printed 0.000110) is printed in
-  // CAESAR II's own E-format when that reads back exactly, so the after-write checks no longer refuse it. Only then: every
-  // token printed before stays the same. A negative value is not: its E token (13 characters) would fill a 13-column field
-  // and touch the number before it (concept note §13.8), so it stays refused by the checks, as before.
-  if (number > 0 && Number(fixed) !== number) {
+  // CAESAR II's own E-format when that reads back exactly, so the after-write checks no longer refuse it. Only where those
+  // checks would refuse the 6-decimal token: a token they accepted is printed the same, so no byte written before changes.
+  // A negative value keeps its old token: its E token (13 characters) would fill a 13-column field and touch the number
+  // before it (concept note §13.8).
+  if (number > 0 && !acceptedByWriterChecks(fixed, number)) {
     const e = exponential(number);
     if (Number(e) === number) return e;
   }

@@ -35,9 +35,14 @@ function independentSig6(value) {
   const absolute = Math.abs(number);
   if (absolute < 1e-12) return '0.000000';
   if (absolute >= 1e9 || absolute < 1e-6) return exponential(number);
-  if (absolute < 1.0) return number.toFixed(6);
-  const integerDigits = String(Math.trunc(absolute)).length;
-  return number.toFixed(Math.max(1, 6 - integerDigits));
+  const fixed = absolute < 1.0 ? number.toFixed(6) : number.toFixed(Math.max(1, 6 - String(Math.trunc(absolute)).length));
+  // (CIIFR F1) As the writers' print: CAESAR II's E-format where the checks would refuse the fixed token and E reads back exactly.
+  const back = Number(fixed);
+  if (number > 0 && Math.abs(back - number) > Math.max(1e-9, Math.max(Math.abs(back), absolute) * 1e-12)) {
+    const e = exponential(number);
+    if (Number(e) === number) return e;
+  }
+  return fixed;
 }
 function sameNumber(left, right) {
   const a = Number(left); const b = Number(right);
