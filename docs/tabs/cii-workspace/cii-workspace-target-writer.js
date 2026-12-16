@@ -102,9 +102,17 @@ export function formatCiiWriterSig6(value) {
   const absolute = Math.abs(number);
   if (absolute < 1e-12) return '0.000000';
   if (absolute >= 1e9 || absolute < 1e-6) return exponential(number);
-  if (absolute < 1.0) return number.toFixed(6);
-  const integerDigits = String(Math.trunc(absolute)).length;
-  return number.toFixed(Math.max(1, 6 - integerDigits));
+  const integerDigits = absolute < 1.0 ? 0 : String(Math.trunc(absolute)).length;
+  const fixed = absolute < 1.0 ? number.toFixed(6) : number.toFixed(Math.max(1, 6 - integerDigits));
+  // (CIIFR F1) A small value the 6 decimals cannot hold (a fluid density 1.099000E-04 printed 0.000110) is printed in
+  // CAESAR II's own E-format when that reads back exactly, so the after-write checks no longer refuse it. Only then: every
+  // token printed before stays the same. A negative value is not: its E token (13 characters) would fill a 13-column field
+  // and touch the number before it (concept note §13.8), so it stays refused by the checks, as before.
+  if (number > 0 && Number(fixed) !== number) {
+    const e = exponential(number);
+    if (Number(e) === number) return e;
+  }
+  return fixed;
 }
 
 function fieldSpan(fieldIndex, widths = CII_SIX_FIELD_WIDTHS) {

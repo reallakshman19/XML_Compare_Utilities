@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.4** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.5** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
@@ -1314,10 +1314,22 @@ Each step follows the usual cycle:
     copied). Whether CAESAR II reads such a file as expected is the Owner's check (§12.6), with the
     M4d pack. An element with a bend is never made rigid (no CAESAR file measured holds both). A transfer with rigids
     compares a copy again before the other stages: the synthetic EF-05 pair about 11 s in node.
+14. (Revision 4.5) **Numbers the writers could not print exactly (engine fix F1).** The engine's writers print a number
+    with 6 decimals below 1 and 6 significant digits above (`formatCiiWriterSig6`). BM2's SOURCE holds a fluid density of
+    1.099000E-04 (and 1.030000E-06), which that print gave as 0.000110; read back it is another number, so the writer's own
+    after-write check refused the whole Writer 1B write and no Process value could be transferred on BM2. F1 (16 Dec 2026):
+    when the 6-decimal token does not read back as the value, the print uses CAESAR II's own E-format (as in the SOURCE file),
+    if that reads back exactly. Every token that read back before is printed the same, so no byte any writer wrote before
+    changes (the 290-file regression is the same as main's). A negative value keeps the 6-decimal token and stays refused:
+    its E token is 13 characters and would touch the number before it in a 13-column field (§13.8). A 7-digit value such as
+    1234.567, refused before, is now written as 1.234567E+03. A record field (M3b) keeps its own style: a fixed field still
+    refuses a value its 6 significant digits cannot hold. The Owner opens the F1 pack in CAESAR II (§12.6).
 
 ---
 
 ## 14. Change log
+- **4.5 (16 Dec 2026, engine fix F1):** the writers' number print falls back to CAESAR II's E-format when its 6 decimals
+  would not read back, so BM2's process values can be transferred (§13.14); M3b record fields unchanged; one CAESAR II pack (`caesar-pack-f1`).
 - **4.4 (15 Dec 2026, Close M4):** M4 done (§0, §11 rows in delivery order); U3 delivered: the structural line before Write
   and one result line per structural change, in stage order, and the remove-box hint (§10.5, §10.6); one CAESAR II pack for
   M4 (§12.6): BM2 with every M4 stage in one transfer, EF-05 in two. No engine file, no transfer code changed. Review round 1
