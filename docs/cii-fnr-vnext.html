@@ -148,7 +148,7 @@
 </div>
 <div data-ct>
 <h3>Transfer · write the picked SOURCE values into a new TARGET copy</h3>
-<p class="hint">Only fields TARGET already has get a new value (process, pipe wall, restraint values of a paired record, rigid weight, node names, SIF values, and the number fields of records TARGET already has: bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment are compared, not written yet). A restraint TARGET lacks is added in a free slot of the node's restraint block in TARGET, or, when the node has no block, in a new restraint block added after the last one (on the element ending at that node, or starting there at the start of a run); a restraint only TARGET has is removed only when you tick "remove restraints and rigids only TARGET has", and when that empties its restraint block, the block is taken out (the later blocks are renumbered, as in the files CAESAR II writes). A rigid only SOURCE has is added (a new rigid row with SOURCE's weight and type, after the last one; TARGET must already have at least one rigid row, whose layout the new row copies); a rigid only TARGET has is removed with the same box (the later rigids are renumbered). An element TARGET split into pieces gets the element-wide values (process, wall) on every piece you tick; its OD and end data are not written. SOURCE and TARGET are never changed: the result is a new file, proved automatically after writing. Adding other records comes in later steps.</p>
+<p class="hint"><b>Values:</b> fields TARGET already has get SOURCE's value: process, pipe wall, restraint values, rigid weight, node names, SIF values, and the number fields of TARGET's bends, reducers, flanges, allowables, displacements, forces and hangers (nozzles and equipment are compared, not written yet). <b>Structure:</b> a restraint only SOURCE has is added, into a free slot of the node's restraint block or into a new block after the last one; a rigid only SOURCE has is added as a new rigid row after the last one, with SOURCE's weight and type (TARGET must already have at least one rigid row, whose layout the new row copies); restraints and rigids only TARGET has are removed only with the box below. <b>Split elements:</b> an element TARGET split into pieces gets the element-wide values (process, wall) on every piece you tick; its OD and end data are not written. SOURCE and TARGET are never changed: the result is a new file, proved automatically after writing.</p>
 <fieldset class="ct-families"><legend>Families</legend>
 <label><input type="checkbox" data-ct-family value="Process" checked> Process (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Pipe size and wall" checked> Pipe size and wall (<span data-ct-n>0</span>)</label>
@@ -173,7 +173,9 @@
 <label>SOURCE code <input data-ct-sif-source placeholder="e.g. B31.3" size="8"></label>
 <label>TARGET code <input data-ct-sif-target placeholder="e.g. B31.3" size="8"></label>
 </div>
+<p class="hint" data-ct-remove-hint>Ticked: restraints and rigids only TARGET has are removed. A restraint block left empty is taken out, and the later blocks and rigids are renumbered, as CAESAR II does.</p>
 <p class="cm-counts" data-ct-counts>No report yet.</p>
+<p class="cm-counts" data-ct-structure></p>
 <div class="cm-toolbar"><button type="button" data-ct-write disabled>Write new TARGET CII ▶</button></div>
 <p class="status" data-ct-status role="status" aria-live="polite">Build the compare report first.</p>
 <div class="pt-scroll cm-table"><table><thead><tr><th>Write</th><th>SOURCE</th><th>TARGET</th><th>Map</th><th>Family</th><th>Property</th><th>SOURCE value</th><th>TARGET value</th></tr></thead>

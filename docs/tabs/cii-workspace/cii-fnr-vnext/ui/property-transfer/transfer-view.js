@@ -157,6 +157,82 @@ export function refusalText(error) {
   return 'Transfer refused: ' + code;
 }
 
+// ---- U3 (Close M4, concept note §10): the structural part of a transfer, before and after Write ----
+const SPLIT_PIECE = /^split · piece/;
+const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+/**
+ * Before Write: what the ticked rows change in TARGET's structure. input: items [{ row, ticked, removal }] for the rows of
+ * the picked families (ticked: offered and ticked; removal: a row of a restraint or rigid only TARGET has), removeOn (the
+ * remove box). output: { restraintsAdd, restraintsRemove, rigidsAdd, rigidsRemove, pieces, onlyTarget, restraintsHeld, text }.
+ * Counted from the presence rows (one per restraint or rigid) and the split piece rows (one per piece); whether an add goes
+ * into a free slot or a new block, and whether a removal empties its block, the engine decides when writing. A restraint is
+ * written whole (transfer.js, RESTRAINT_GROUP_UNTICKED): with any offered row of it unticked it is held, not counted as an add
+ * or a removal (review round 1, S1).
+ */
+export function structuralSummary(items, removeOn) {
+  const group = (row) => row.sourceKey + '|' + row.targetKey;      // the key of report-text.js restraintGroup
+  const held = new Set(items.filter((x) => x.row.family === 'Restraints' && !x.ticked).map((x) => group(x.row)));
+  const whole = (x) => x.row.family !== 'Restraints' || !held.has(group(x.row));
+  const presence = (p) => items.filter((x) => x.row.property === p);
+  const add = (p) => presence(p).filter((x) => x.ticked && !x.removal && x.row.outcome === 'only in SOURCE' && whole(x)).length;
+  const remove = (p) => (removeOn ? presence(p).filter((x) => x.ticked && x.removal && whole(x)).length : 0);
+  const out = {
+    restraintsAdd: add('Restraint presence'), restraintsRemove: remove('Restraint presence'),
+    rigidsAdd: add('Rigid presence'), rigidsRemove: remove('Rigid presence'),
+    pieces: new Set(items.filter((x) => x.ticked && SPLIT_PIECE.test(x.row.mapStatus || '')).map((x) => x.row.targetKey)).size,
+    onlyTarget: removeOn ? 0 : items.filter((x) => x.removal && /presence$/.test(x.row.property || '')).length,
+    restraintsHeld: presence('Restraint presence').filter((x) => x.ticked && !whole(x)).length,
+  };
+  const parts = [];
+  if (out.restraintsAdd) parts.push(plural(out.restraintsAdd, 'restraint') + ' to add (into a free slot, or a new block where the node has none)');
+  if (out.restraintsRemove) parts.push(plural(out.restraintsRemove, 'restraint') + ' to remove (a block left empty is taken out)');
+  if (out.restraintsHeld) parts.push(plural(out.restraintsHeld, 'restraint') + ' held (a row of it is unticked; a restraint is written whole)');
+  if (out.rigidsAdd) parts.push(plural(out.rigidsAdd, 'rigid') + ' to add');
+  if (out.rigidsRemove) parts.push(plural(out.rigidsRemove, 'rigid') + ' to remove');
+  if (out.pieces) parts.push(plural(out.pieces, 'split piece') + ' to write');
+  if (out.onlyTarget) parts.push(out.onlyTarget + ' only in TARGET (tick the remove box to remove)');
+  out.text = 'Structural: ' + (parts.length ? parts.join(' · ') : 'none (only values change)');
+  return out;
+}
+const firstOf = (list, word = '') => list.slice(0, 12).join(', ') + (list.length > 12 ? ', and ' + (list.length - 12) + ' more' + word : '');
+/**
+ * After Write: one line per kind of structural change, in the order the transfer makes them (rigids, restraint blocks taken
+ * out, new blocks, restraint slots, split pieces). input: a written transfer result (rows, audit). output: [text].
+ */
+export function structuralResultLines(r) {
+  const lines = [], w = (r.rows || []).filter((x) => x.state === 'WRITE');
+  // M4d: the rigids the engine added (SOURCE's weight and type, a new row at the end) and removed (later rigids renumbered).
+  const added = r.audit?.rigids?.added || [], removed = r.audit?.rigids?.removed || [];
+  if (added.length) lines.push('Rigid(s) added: ' + firstOf(added.map((a) => 'element ' + a.element + ' (weight ' + a.weight + ', type ' + a.type + ', row ' + a.pointer + ')'), ' (in the audit)'));
+  if (removed.length) lines.push('Rigid(s) removed (later rigids renumbered): ' + firstOf(removed.map((x) => 'element ' + x.element + ' (row ' + x.pointer + ')'), ' (in the audit)'));
+  // M4b: the restraint blocks the removals emptied, taken out (TARGET's block numbers; the later blocks are renumbered).
+  const gone = r.audit?.deletedBlocks?.blocks || [];
+  if (gone.length) lines.push('Restraint block(s) taken out (later blocks renumbered): ' + firstOf(gone.map((b) => 'node ' + b.nodes.join(' and ') + ' on element ' + b.element + ' (block ' + b.pointer + ')'), ' (in the audit)'));
+  // M4c: the restraint blocks the engine added (each on the element whose TO node the restraint is at).
+  const blocks = r.audit?.newBlocks?.blocks || [];
+  if (blocks.length) lines.push('New restraint block(s): ' + firstOf(blocks.map((b) => 'node ' + b.node + ' on element ' + b.element + ' (block ' + b.pointer + ')'), ' (in the audit)'));
+  // M4a: restraints added into a free slot of the node's block, and restraints removed (how each removal was made).
+  const pres = w.filter((x) => x.property === 'Restraint presence'), name = (x) => x.targetKey || x.sourceKey;
+  const free = pres.filter((x) => x.slot === 'CREATE' && !x.newBlock);
+  if (free.length) lines.push('Restraint(s) added into a free slot: ' + free.length + ' (' + firstOf(free.map(name)) + ')');
+  const del = pres.filter((x) => x.slot === 'DELETE');
+  if (del.length) {
+    const out = del.filter((x) => x.blockDeleted).length, keptN = del.filter((x) => x.blockKept).length;
+    lines.push('Restraint(s) removed: ' + del.length + ' (with its block taken out: ' + out + '; slot cleared, block kept: '
+      + (del.length - out) + (keptN ? ', of which ' + keptN + ' would have emptied it' : '') + ')');
+  }
+  const kept = [...new Map(w.filter((x) => x.blockKept).map((x) => [x.targetKey, x.blockKept])).entries()];
+  if (kept.length) lines.push('Removed by clearing the slot, block kept: ' + firstOf(kept.map(([k, why]) => k + ' (' + reasonText(why) + ')')));
+  // M4e: the split elements whose pieces got values (SOURCE element -> TARGET pieces, the fields written).
+  const split = new Map();
+  for (const x of w.filter((y) => SPLIT_PIECE.test(y.mapStatus || ''))) {
+    const s = split.get(x.sourceKey) || { pieces: new Map(), fields: new Set() };
+    s.pieces.set(x.targetKey, Number(/piece (\d+)/.exec(x.mapStatus)[1])); s.fields.add(x.property); split.set(x.sourceKey, s);
+  }
+  if (split.size) lines.push('Split element(s) written per piece: ' + firstOf([...split].map(([k, s]) => k + ' -> ' + [...s.pieces].sort((a, b) => a[1] - b[1]).map(([p]) => p).join(', ') + ' (' + [...s.fields].join(', ') + ')')));
+  return lines;
+}
+
 export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
   const silenceMs = options.workerSilenceMs ?? WORKER_SILENCE_MS;
   const createWorker = options.createWorker || ((url) => new Worker(url, { type: 'module' }));
@@ -341,6 +417,13 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     });
     $('[data-ct-counts]').textContent = report ? 'Rows: ' + ticked + ' ticked · ' + unticked + ' unticked · ' + listed
       + ' other difference(s), not transferable (listed after writing)' : 'No report yet.';
+    // U3: the structural part of the ticked rows, before Write.
+    const structure = $('[data-ct-structure]');
+    if (structure) {
+      structure.textContent = report ? structuralSummary(report.rows.map((row, i) => ({ row, key: state.keys[i] }))
+        .filter(({ row, key }) => picked.has(row.family) && state.ticks.has(key))
+        .map(({ row, key }) => ({ row, ticked: offered(key) && Boolean(state.ticks.get(key)), removal: state.removal.has(key) })), removeOn()).text : '';
+    }
   }
   function renderResult() {
     const r = state.result, box = $('[data-ct-result]');
@@ -355,34 +438,8 @@ export function mountCiifrTransfer(panel, mapApi, reportApi, options = {}) {
     if (r.written) {
       const changes = r.audit.changes.length, bytes = r.proof.checks.find((c) => c.id === 'bytes');
       lines.push((r.proof.ok ? '✔ ' : '✘ ') + 'Written ' + r.fileName + ' · ' + changes + ' field(s)');
-      // M4c: the restraint blocks the engine added (each on the element whose TO node the restraint is at).
-      const blocks = r.audit.newBlocks?.blocks || [];
-      if (blocks.length) {
-        lines.push('New restraint block(s): ' + blocks.slice(0, 12).map((b) => 'node ' + b.node + ' on element ' + b.element
-          + ' (block ' + b.pointer + ')').join(', ') + (blocks.length > 12 ? ', and ' + (blocks.length - 12) + ' more (in the audit)' : ''));
-      }
-      // M4b: the restraint blocks the removals emptied, taken out (TARGET's block numbers; the later blocks are renumbered),
-      // and each removal whose block stays, with why.
-      const gone = r.audit.deletedBlocks?.blocks || [];
-      if (gone.length) {
-        lines.push('Restraint block(s) taken out (later blocks renumbered): ' + gone.slice(0, 12).map((b) => 'node ' + b.nodes.join(' and ')
-          + ' on element ' + b.element + ' (block ' + b.pointer + ')').join(', ') + (gone.length > 12 ? ', and ' + (gone.length - 12) + ' more (in the audit)' : ''));
-      }
-      const kept = [...new Map(r.rows.filter((x) => x.state === 'WRITE' && x.blockKept).map((x) => [x.targetKey, x.blockKept])).entries()];
-      if (kept.length) {
-        lines.push('Removed by clearing the slot, block kept: ' + kept.slice(0, 12).map(([k, why]) => k + ' (' + reasonText(why) + ')').join(', ')
-          + (kept.length > 12 ? ', and ' + (kept.length - 12) + ' more' : ''));
-      }
-      // M4d: the rigids the engine added (SOURCE's weight and type, a new row at the end) and removed (later rigids renumbered).
-      const added = r.audit.rigids?.added || [], removed = r.audit.rigids?.removed || [];
-      if (added.length) {
-        lines.push('Rigid(s) added: ' + added.slice(0, 12).map((a) => 'element ' + a.element + ' (weight ' + a.weight + ', type ' + a.type
-          + ', row ' + a.pointer + ')').join(', ') + (added.length > 12 ? ', and ' + (added.length - 12) + ' more (in the audit)' : ''));
-      }
-      if (removed.length) {
-        lines.push('Rigid(s) removed (later rigids renumbered): ' + removed.slice(0, 12).map((x) => 'element ' + x.element + ' (row ' + x.pointer + ')')
-          .join(', ') + (removed.length > 12 ? ', and ' + (removed.length - 12) + ' more (in the audit)' : ''));
-      }
+      // U3: every structural change, in the order the transfer makes them (M4d, M4b, M4c, M4a, M4e).
+      lines.push(...structuralResultLines(r));
       for (const c of r.proof.checks) lines.push((c.ok ? '✔ ' : '✘ ') + c.text);
       if (!bytes) lines.push('✘ byte check missing');
       if (!r.proof.ok) lines.push('The proof failed: the CII download is off. Download the audit JSON to see why.');

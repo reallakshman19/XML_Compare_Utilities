@@ -1,11 +1,12 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.3** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.4** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
-values compared and written per piece, end data held; no engine change) is built with this revision, on synthetic pairs
-(no public pair has a split element).
+values compared and written per piece, end data held; no engine change) is built (Revision 4.3), on synthetic pairs
+(no public pair has a split element). **M4 is done** (Revision 4.4, 15 Dec 2026): M4a, M4c, M4b, M4d and M4e are merged
+and live, and U3 shows every structural change of a transfer before and after Write (§10.5).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -1053,16 +1054,30 @@ All numbers in the mock-ups below are illustrative. (In the map mock-up, 3150's 
 ┌ Transfer ──────────────────────────────────────────────────────────────────────────────────────┐
 │ Families  [✓] Process (4)  [✓] Restraints (3)  [✓] Rigids (1)  [ ] Node names (2)  [ ] SIF (0)   │
 │           [ ] remove restraints and rigids only TARGET has (M4a, M4d)                            │
+│           Ticked: restraints and rigids only TARGET has are removed. A restraint block left      │
+│           empty is taken out, and the later blocks and rigids are renumbered, as CAESAR II does. │
 │ Rows: 8 ticked · 0 unticked · 2 not transferable (see list)                                    │
+│ Structural: 1 restraint to add (into a free slot, or a new block where the node has none) ·    │
+│             1 rigid to add · 2 split pieces to write                                           │
 │                                                            [ Write new TARGET CII ▶ ]           │
 ├────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ✔ Written EF05_revB_from_EF05_revA_edited.cii · 8 fields · 112 bytes changed                   │
+│ Rigid(s) added: element 40-50 (weight 250, type 2, row 212)                                    │
+│ Restraint(s) added into a free slot: 1 (node 240 ...)                                          │
+│ Split element(s) written per piece: 10->30 -> 10->90000, 90000->30 (T1, P1)                    │
 │ ✔ Re-read: v11 · 639 elements · CONTROL counts as planned                                      │
 │ ✔ Re-compare: Process 0 · Restraints 0 · Rigids 0 differences                                  │
 │ ✔ Bytes outside the 8 fields equal TARGET                                                      │
 │ [Download CII]  [Download audit JSON]  [Download map JSON]   Not transferred (2) ▸            │
 └────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+(Revision 4.4, U3) Before Write, the "Structural" line counts, from the ticked rows, the restraints and rigids to add, those
+to remove (only with the remove box; with it off it says how many only TARGET has), and the split pieces to write; whether an
+add goes into a free slot or a new block, and whether a removal empties its block, the engine decides when writing, so the
+line says "or". A restraint is written whole: one unticked row of it holds it, and the line says how many are held. After Write, one line per kind of structural change, in the order the transfer makes them: rigids added and
+removed (M4d), restraint blocks taken out (M4b), new blocks (M4c), restraints added into a free slot and removed, with how
+(M4a, M4b), split elements written per piece (M4e). A hint under the remove box says what the box does.
 
 ### 10.6 UI roadmap
 
@@ -1071,7 +1086,7 @@ All numbers in the mock-ups below are illustrative. (In the map mock-up, 3150's 
 | U0 | Screen 1 + 2 (load, settings, map table, Selected pair, map download, demo pair button) | M1 |
 | U1 | Screen 3 (report, filters, CSV/JSON, details) | M2 |
 | U2 | Screen 4 for existing fields (families, rows, write, proof panel, downloads) | M3 |
-| U3 | Screen 4 structural options ("remove what is only in TARGET", new blocks) | M4 |
+| U3 | Screen 4 structural options ("remove what is only in TARGET", new blocks) | M4; **delivered 15 Dec** (Revision 4.4): the structural line before Write, one result line per structural change, the remove-box hint |
 | U4 (later, optional) | "Open in CIIFR_GEO" for a pair (3D view of the map); a link from 3DC step 10's output card | after M4, on the Owner's word |
 
 ---
@@ -1099,12 +1114,12 @@ Each step follows the usual cycle:
 | **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks (Writer 1B, incl. rigid weight) | G4 | §7.4 proof passes on the test pair, BM2 and RMS-BLOW-1 (WSW once confirmed public); Owner opens the result in CAESAR II |
 | **M3a** | (Revision 2.8) M3 for the engine-written families (process, wall, restraint values, rigid weight, node names, SIF values) | XCU `property-transfer/transfer.js`, `transfer-worker.js`, `transfer-view.js` (new, served copy), `report-view.js` (`onReport`, N4), page section | G4 | **Built 6 Dec**: proof on the demo pair, BM2, RMS-BLOW-1, S1 (v14); CAESAR II check open (§12.6) |
 | **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written, until their fields are named) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers (review round 1: node fields, integer fields, touching rows) |
-| **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | counts and pointers re-read; §7.4 proof |
+| **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | **Done 15 Dec** (Revision 4.4): M4a, M4c, M4b, M4d, M4e merged and live (rows below in delivery order); U3 delivered; one CAESAR II pack for M4 (`step7/mct/caesar-pack-m4-all`, outside the repo; §12.6): BM2 with every stage in one transfer, EF-05 in two transfers (blocks taken out and a new block; free slots and new blocks) |
 | **M4a** | (Revision 3.0) Restraints added into, or removed from, the existing restraint blocks of TARGET (engine slot writer, Writer 1B) | XCU `property-transfer/transfer.js`, `report-text.js`, `transfer-view.js` (served copy), page (remove box) | G8 (part) | **Built 6 Dec**: proof on EF-05 source/supports-edits/step10 and BM2 source/step10, both ways; CAESAR II check open (§12.6). Next: M4c new restraint block (engine change E2, Owner's word) |
 | **M4c** | (Revision 4.0) A restraint added where TARGET has no restraint block: the engine appends a new, empty block (E2), then Writer 1B fills it | XCU engine (new): `cii-workspace-writer2-restraint-block-append-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `transfer-view.js` (served copy) | G8 (restraints) | **Built 7 Dec**: proof on EF-05 step10/supports-edits to source and BM2 both ways; CAESAR II check before merge (§12.6) |
+| **M4b** | (Revision 4.1) A removal that empties its restraint block takes the block out (the engine's existing Writer 2 delete, as it is) | XCU `property-transfer/transfer.js`, `transfer-view.js` (served copy), page intro | G8 (restraints) | **Built 7 Dec**: proof on EF-05 and BM2, both ways, with M4c; CAESAR II check before merge (§12.6) |
 | **M4d** | (Revision 4.2) A rigid added (a new RIGID row after the last one, SOURCE's weight and type) or removed (with the remove box; later rigids renumbered): engine change E3 | XCU engine (new): `cii-workspace-writer2-rigid-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `report-text.js`, `synthetic-pair.js` (RIGID), `transfer-view.js` (served copy), page (box and intro) | G8 (rigids) | **Built 8 Dec** on synthetic EF-05 and BM2 pairs (no public pair has one): proof all green; CAESAR II check before merge (§12.6) |
 | **M4e** | (Revision 4.3) Elements split in TARGET (§5.6): element-wide values per piece, one geometry sum row, end data held | XCU `property-transfer/report.js`, `report-text.js`, `transfer.js`, `synthetic-pair.js` (SPLIT_ELEMENT), `transfer-view.js` (served copy), page (hints) | G8 (split elements) | **Built 11 Dec** on synthetic EF-05 and RMS-BLOW-1 splits (no public pair has one): proof all green; no engine change |
-| **M4b** | (Revision 4.1) A removal that empties its restraint block takes the block out (the engine's existing Writer 2 delete, as it is) | XCU `property-transfer/transfer.js`, `transfer-view.js` (served copy), page intro | G8 (restraints) | **Built 7 Dec**: proof on EF-05 and BM2, both ways, with M4c; CAESAR II check before merge (§12.6) |
 
 ---
 
@@ -1245,6 +1260,9 @@ Each step follows the usual cycle:
 ### 12.6 Owner checks
 - The new TARGET opens in CAESAR II without errors.
 - Spot values match the report.
+- (Revision 4.4) M4: the pack `step7/mct/caesar-pack-m4-all` (outside the repo). BM2 uses every M4 stage in one transfer; EF-05
+  needs two (no EF-05 pair has both a block taken out and a restraint added into a free slot), and neither has a rigid or a
+  split element.
 
 ---
 
@@ -1300,6 +1318,11 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.4 (15 Dec 2026, Close M4):** M4 done (§0, §11 rows in delivery order); U3 delivered: the structural line before Write
+  and one result line per structural change, in stage order, and the remove-box hint (§10.5, §10.6); one CAESAR II pack for
+  M4 (§12.6): BM2 with every M4 stage in one transfer, EF-05 in two. No engine file, no transfer code changed. Review round 1
+  (PR #344): S1 the structural line holds a restraint with an unticked row (it is written whole), as the transfer does; N1
+  this pack wording.
 - **4.3, review round 1 (11 Dec 2026, PR #343):** S1 the break points of a split must lie on the element, in order (a
   second geometry row); S2 a piece of two split elements holds both (`SPLIT_PIECE_SHARED`); N1 a split held whole names
   its code in the transfer list, with words; N2 the limitation text; N3 the generator keeps the allowables pointer on the
