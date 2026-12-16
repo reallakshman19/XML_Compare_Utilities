@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.5** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.6** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
@@ -664,7 +664,8 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   - (review round 1) the engine clears the slot number of TARGET's record in the block of the node's own element; when
     TARGET keeps that record in another element's block, that slot may hold another node's restraint. A removal is
     applied only when the slot it clears holds the node being removed; otherwise it is listed
-    `RESTRAINT_RECORD_NOT_IN_NODE_BLOCK`;
+    `RESTRAINT_RECORD_NOT_IN_NODE_BLOCK`. (Revision 4.6, engine fix F2: the engine now refuses such a clear itself,
+    `RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK`; the row keeps this reason, and this check stays as a second guard, §13.15);
   - (M4 plan §4) a value row takes the slot operation only together with its restraint's presence row; the value rows of
     every other restraint node map only to the node's record pairing (`COPY`); M3a took the node's first restraint
     operation, which could have been a slot operation (held then, so nothing was written);
@@ -1327,10 +1328,24 @@ Each step follows the usual cycle:
     before, is now written as 1.234567E+03, and a SIF value such as 1.234567 as 1.234567E+00 (Writer 1C's own after-write
     check mirrors the print). A record field (M3b) keeps its own style: a fixed field still refuses a value its 6 decimals
     (below 1) or 6 significant digits (above) cannot hold. The Owner opens the F1 pack in CAESAR II (§12.6).
+15. (Revision 4.6) **The engine's restraint clear in the record's own block (engine fix F2).** The engine's restraint clear
+    took the block from the node's own element and the slot number from TARGET's record. When TARGET keeps the record in
+    the block of an element not at the node, that slot of the node's block can hold another node's restraint; CIIFR
+    refused such a removal (M4a review round 1, S2), but the CII Workspace screens call the same engine code without that
+    guard: they offered the clear as qualified and, if applied, would have cleared the other node's restraint. F2 (16 Dec
+    2026): the engine clears only where the record is: the record's own block must be the node's block and its slot must
+    hold the node; otherwise the clear is refused
+    (`RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK`) and nothing is written. On the public pairs every plan is the same as
+    before (26 clears, 6 adds, byte-equal plans; the 290-file regression is the same as main's), so no CAESAR II pack is
+    needed. CIIFR shows its own reason for the refused row, as before.
 
 ---
 
 ## 14. Change log
+- **4.6 (16 Dec 2026, engine fix F2):** the engine's restraint clear is refused when TARGET keeps the record in another
+  element's block (§13.15, §7.2 M4a); public plans unchanged; no CAESAR II pack. Review round 1 (PR #346): approved,
+  nits only: the refusal names the record's block and slot (not the wrong one), the second check is a reader guard, and
+  the wording "an element not at the node" and "offered ... if applied".
 - **4.5 (16 Dec 2026, engine fix F1):** the writers' number print falls back to CAESAR II's E-format when its 6 decimals
   would not read back, so BM2's process values can be transferred (§13.14); M3b record fields unchanged; one CAESAR II pack
   (`step7/mct/caesar-pack-f1`, outside the repo).
