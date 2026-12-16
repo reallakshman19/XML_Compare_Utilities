@@ -127,6 +127,7 @@ const RIGID_PRESENCE = 'Rigid presence';
 const stripElementId = (id) => String(id || '').replace(/^E\d+:/, '');
 // The engine words that refusal with its policy's code too (no slot authority for a blocked slot plan).
 const SLOT_AUTHORITY_REQUIRED = 'RESTRAINT_SLOT_MUTATION_AUTHORITY_REQUIRED';
+const ENGINE_CLEAR_NOT_IN_NODE_BLOCK = 'RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK';
 export const noSingleBlock = (reason) => {
   const codes = String(reason || '').split(', ');
   return codes.includes(NO_SINGLE_BLOCK) && codes.every((c) => c === NO_SINGLE_BLOCK || c === SLOT_AUTHORITY_REQUIRED);
@@ -138,14 +139,20 @@ export const slotPlanOf = (op) => op?.proposed ?? op?.sourceEvidence?.value ?? n
  * M3a writes an existing field only, a COPY under an existing-field authority. `slot` (M4a: 'CREATE' or 'DELETE', given only
  * for the rows of a restraint added or removed) accepts exactly that slot operation instead. Any other ready operation is M4. */
 export function operationVerdict(op, slot = null) {
-  if (op.status !== 'PREVIEW_READY') return (op.blockers || []).join(', ') || String(op.status);
+  if (op.status !== 'PREVIEW_READY') {
+    // (engine fix F2) The engine now refuses a clear whose record TARGET keeps in another element's block; the row keeps
+    // CIIFR's own reason, in words on the screen.
+    if ((op.blockers || []).some((b) => String(b).split(':')[0] === ENGINE_CLEAR_NOT_IN_NODE_BLOCK)) return NOT_TRANSFERRED.RESTRAINT_RECORD_NOT_IN_NODE_BLOCK;
+    return (op.blockers || []).join(', ') || String(op.status);
+  }
   if (slot) {
     const plan = slotPlanOf(op);
     if (op.action !== slot || op.property !== SLOT_PROPERTY || op.policyAuthority !== RESTRAINT_SLOT_RULE
       || plan?.mode !== SLOT_MODE[slot]) return NOT_TRANSFERRED.STRUCTURAL_M4;
     // (review round 1, S2) The engine clears the slot number of TARGET's record in the block of the node's own element. When
     // TARGET keeps that record in another element's block, that slot may hold another node's restraint: a removal is
-    // applied only when the slot it clears holds the node being removed.
+    // applied only when the slot it clears holds the node being removed. (Engine fix F2: the engine now refuses such a
+    // clear itself, above; this check stays as a second guard.)
     if (slot === 'DELETE' && Math.round(Number(plan.beforeSlot?.line1?.[0])) !== Number(plan.targetNode)) {
       return NOT_TRANSFERRED.RESTRAINT_RECORD_NOT_IN_NODE_BLOCK;
     }
