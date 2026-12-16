@@ -39,8 +39,9 @@ test('the shared engine function (the CII Workspace screens\' path) refuses a cl
   assert.equal(plans['3240'].mode, 'CLEAR');
   assert.equal(plans['3240'].status, 'BLOCKED');                       // on main: QUALIFIED, clearing pointer 79 slot 1 (node 3250)
   assert.deepEqual([...plans['3240'].blockers], ['RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK']);
-  assert.equal(plans['3240'].pointer, 79);
-  assert.equal(plans['3240'].recordPointer, 2);
+  assert.equal(plans['3240'].recordPointer, 2);                         // where the record is (the block of element 80-90)
+  assert.equal(plans['3240'].recordSlot, 1);
+  assert.equal(plans['3240'].pointer, undefined);                      // the wrong block is not named as a target (review N2)
   assert.equal(plans['3240'].proposedSlot, undefined);                // nothing to write
   assert.equal(plans['90'].status, 'QUALIFIED');                       // the add at node 90 is planned as before
   assert.equal(plans['90'].mode, 'CREATE');

@@ -1330,10 +1330,11 @@ Each step follows the usual cycle:
     (below 1) or 6 significant digits (above) cannot hold. The Owner opens the F1 pack in CAESAR II (§12.6).
 15. (Revision 4.6) **The engine's restraint clear in the record's own block (engine fix F2).** The engine's restraint clear
     took the block from the node's own element and the slot number from TARGET's record. When TARGET keeps the record in
-    another element's block (the block of its other end), that slot of the node's block can hold another node's restraint;
-    CIIFR refused such a removal (M4a review round 1, S2), but the CII Workspace screens call the same engine code without
-    that guard and would have cleared the other node's restraint. F2 (16 Dec 2026): the engine clears only where the record
-    is: the record's own block must be the node's block and its slot must hold the node; otherwise the clear is refused
+    the block of an element not at the node, that slot of the node's block can hold another node's restraint; CIIFR
+    refused such a removal (M4a review round 1, S2), but the CII Workspace screens call the same engine code without that
+    guard: they offered the clear as qualified and, if applied, would have cleared the other node's restraint. F2 (16 Dec
+    2026): the engine clears only where the record is: the record's own block must be the node's block and its slot must
+    hold the node; otherwise the clear is refused
     (`RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK`) and nothing is written. On the public pairs every plan is the same as
     before (26 clears, 6 adds, byte-equal plans; the 290-file regression is the same as main's), so no CAESAR II pack is
     needed. CIIFR shows its own reason for the refused row, as before.
@@ -1342,7 +1343,9 @@ Each step follows the usual cycle:
 
 ## 14. Change log
 - **4.6 (16 Dec 2026, engine fix F2):** the engine's restraint clear is refused when TARGET keeps the record in another
-  element's block (§13.15, §7.2 M4a); public plans unchanged; no CAESAR II pack.
+  element's block (§13.15, §7.2 M4a); public plans unchanged; no CAESAR II pack. Review round 1 (PR #346): approved,
+  nits only: the refusal names the record's block and slot (not the wrong one), the second check is a reader guard, and
+  the wording "an element not at the node" and "offered ... if applied".
 - **4.5 (16 Dec 2026, engine fix F1):** the writers' number print falls back to CAESAR II's E-format when its 6 decimals
   would not read back, so BM2's process values can be transferred (§13.14); M3b record fields unchanged; one CAESAR II pack
   (`step7/mct/caesar-pack-f1`, outside the repo).

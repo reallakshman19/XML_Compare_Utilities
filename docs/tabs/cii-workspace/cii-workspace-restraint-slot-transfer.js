@@ -133,17 +133,18 @@ function clearPlan(row, sourceRecords, targetRecords, sourceDocument, targetDocu
   });
   const selected = uniqueCandidate(candidates);
   if (!selected) return blockedPlan('CLEAR', [candidates.length ? 'RESTRAINT_SLOT_CLEAR_TARGET_RECORD_AMBIGUOUS' : 'RESTRAINT_SLOT_CLEAR_TARGET_RECORD_NOT_QUALIFIED'], { pointer });
-  // (CIIFR engine fix F2) The slot is cleared where the record is. TARGET may keep a node's restraint in another element's
-  // block (the block of its other end), where the same slot number of the node's own block holds another node's restraint.
-  // So the record's own block must be the node's block, and that slot must hold the node; otherwise nothing is cleared.
+  // (CIIFR engine fix F2) The slot is cleared where the record is. TARGET may keep a node's restraint in the block of an
+  // element not at the node, where the same slot number of the node's own block holds another node's restraint. So the
+  // record's own block must be the node's block; otherwise nothing is cleared (the refusal names the record's block and slot).
   const recordPointer = Number(selected.record.pointer);
   if (recordPointer !== pointer) {
-    return blockedPlan('CLEAR', ['RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK'], { pointer, recordPointer, slot: selected.record.slot });
+    return blockedPlan('CLEAR', ['RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK'], { recordPointer, recordSlot: Number(selected.record.slot) });
   }
   const beforeSlot = slotState(targetText, pointer, selected.record.slot);
   if (!beforeSlot?.occupied || beforeSlot.tag || beforeSlot.guid) return blockedPlan('CLEAR', ['RESTRAINT_SLOT_CLEAR_METADATA_OR_CUSTODY_INVALID'], { pointer, slot: selected.record.slot });
+  // A second guard: the slot read again from the text must hold the node (it can differ only if the two readers disagreed).
   if (Math.round(Number(beforeSlot.line1[0])) !== Number(row.targetNodeId)) {
-    return blockedPlan('CLEAR', ['RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK'], { pointer, recordPointer, slot: selected.record.slot });
+    return blockedPlan('CLEAR', ['RESTRAINT_SLOT_CLEAR_RECORD_NOT_IN_NODE_BLOCK'], { recordPointer, recordSlot: Number(selected.record.slot) });
   }
   let template = cleanEmptySlots(targetText, pointer)[0] || null;
   if (!template) {
