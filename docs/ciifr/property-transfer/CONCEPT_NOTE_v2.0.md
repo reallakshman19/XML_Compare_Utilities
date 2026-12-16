@@ -1075,7 +1075,7 @@ All numbers in the mock-ups below are illustrative. (In the map mock-up, 3150's 
 (Revision 4.4, U3) Before Write, the "Structural" line counts, from the ticked rows, the restraints and rigids to add, those
 to remove (only with the remove box; with it off it says how many only TARGET has), and the split pieces to write; whether an
 add goes into a free slot or a new block, and whether a removal empties its block, the engine decides when writing, so the
-line says "or". After Write, one line per kind of structural change, in the order the transfer makes them: rigids added and
+line says "or". A restraint is written whole: one unticked row of it holds it, and the line says how many are held. After Write, one line per kind of structural change, in the order the transfer makes them: rigids added and
 removed (M4d), restraint blocks taken out (M4b), new blocks (M4c), restraints added into a free slot and removed, with how
 (M4a, M4b), split elements written per piece (M4e). A hint under the remove box says what the box does.
 
@@ -1114,7 +1114,7 @@ Each step follows the usual cycle:
 | **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks (Writer 1B, incl. rigid weight) | G4 | §7.4 proof passes on the test pair, BM2 and RMS-BLOW-1 (WSW once confirmed public); Owner opens the result in CAESAR II |
 | **M3a** | (Revision 2.8) M3 for the engine-written families (process, wall, restraint values, rigid weight, node names, SIF values) | XCU `property-transfer/transfer.js`, `transfer-worker.js`, `transfer-view.js` (new, served copy), `report-view.js` (`onReport`, N4), page section | G4 | **Built 6 Dec**: proof on the demo pair, BM2, RMS-BLOW-1, S1 (v14); CAESAR II check open (§12.6) |
 | **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written, until their fields are named) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers (review round 1: node fields, integer fields, touching rows) |
-| **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | **Done 15 Dec** (Revision 4.4): M4a, M4c, M4b, M4d, M4e merged and live (rows below in delivery order); U3 delivered; one CAESAR II pack per model with every stage in one transfer (`step7/mct/caesar-pack-m4-all`, outside the repo) |
+| **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | **Done 15 Dec** (Revision 4.4): M4a, M4c, M4b, M4d, M4e merged and live (rows below in delivery order); U3 delivered; one CAESAR II pack for M4 (`step7/mct/caesar-pack-m4-all`, outside the repo; §12.6): BM2 with every stage in one transfer, EF-05 in two transfers (blocks taken out and a new block; free slots and new blocks) |
 | **M4a** | (Revision 3.0) Restraints added into, or removed from, the existing restraint blocks of TARGET (engine slot writer, Writer 1B) | XCU `property-transfer/transfer.js`, `report-text.js`, `transfer-view.js` (served copy), page (remove box) | G8 (part) | **Built 6 Dec**: proof on EF-05 source/supports-edits/step10 and BM2 source/step10, both ways; CAESAR II check open (§12.6). Next: M4c new restraint block (engine change E2, Owner's word) |
 | **M4c** | (Revision 4.0) A restraint added where TARGET has no restraint block: the engine appends a new, empty block (E2), then Writer 1B fills it | XCU engine (new): `cii-workspace-writer2-restraint-block-append-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `transfer-view.js` (served copy) | G8 (restraints) | **Built 7 Dec**: proof on EF-05 step10/supports-edits to source and BM2 both ways; CAESAR II check before merge (§12.6) |
 | **M4b** | (Revision 4.1) A removal that empties its restraint block takes the block out (the engine's existing Writer 2 delete, as it is) | XCU `property-transfer/transfer.js`, `transfer-view.js` (served copy), page intro | G8 (restraints) | **Built 7 Dec**: proof on EF-05 and BM2, both ways, with M4c; CAESAR II check before merge (§12.6) |
@@ -1260,6 +1260,9 @@ Each step follows the usual cycle:
 ### 12.6 Owner checks
 - The new TARGET opens in CAESAR II without errors.
 - Spot values match the report.
+- (Revision 4.4) M4: the pack `step7/mct/caesar-pack-m4-all` (outside the repo). BM2 uses every M4 stage in one transfer; EF-05
+  needs two (no EF-05 pair has both a block taken out and a restraint added into a free slot), and neither has a rigid or a
+  split element.
 
 ---
 
@@ -1316,8 +1319,10 @@ Each step follows the usual cycle:
 
 ## 14. Change log
 - **4.4 (15 Dec 2026, Close M4):** M4 done (§0, §11 rows in delivery order); U3 delivered: the structural line before Write
-  and one result line per structural change, in stage order, and the remove-box hint (§10.5, §10.6); one CAESAR II pack per
-  model with every M4 stage in one transfer (§12.6). No engine file, no transfer code changed.
+  and one result line per structural change, in stage order, and the remove-box hint (§10.5, §10.6); one CAESAR II pack for
+  M4 (§12.6): BM2 with every M4 stage in one transfer, EF-05 in two. No engine file, no transfer code changed. Review round 1
+  (PR #344): S1 the structural line holds a restraint with an unticked row (it is written whole), as the transfer does; N1
+  this pack wording.
 - **4.3, review round 1 (11 Dec 2026, PR #343):** S1 the break points of a split must lie on the element, in order (a
   second geometry row); S2 a piece of two split elements holds both (`SPLIT_PIECE_SHARED`); N1 a split held whole names
   its code in the transfer list, with words; N2 the limitation text; N3 the generator keeps the allowables pointer on the

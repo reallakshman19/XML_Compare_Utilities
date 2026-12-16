@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readCiiForMap, mapCiiPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/map.js';
 import { makeSyntheticPair } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/synthetic-pair.js';
-import { buildCompareReport } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report.js';
-import { runTransfer } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer.js';
+import { buildCompareReport, buildCompareContext } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report.js';
+import { runTransfer, planTransfer, NOT_TRANSFERRED } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer.js';
 import { transferRowKeys, transferTickable, restraintStructure, restraintGroup, RIGID_PRESENCE } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/report-text.js';
 import { structuralSummary, structuralResultLines, mountCiifrTransfer } from '../tabs/cii-workspace/cii-fnr-vnext/ui/property-transfer/transfer-view.js';
 
@@ -44,6 +44,49 @@ test('structural line: adds, removals only with the box, rigids, split pieces co
   assert.match(off.text, / · 2 only in TARGET \(tick the remove box to remove\)$/);
   assert.equal(structuralSummary([item(row('T1', 'changed', { family: 'Process' }))], true).text, 'Structural: none (only values change)');
   assert.equal(structuralSummary([], false).text, 'Structural: none (only values change)');
+});
+
+// Review round 1, S1: a restraint is written whole; one unticked row of it holds it, so the line must not count it.
+test('structural line: a restraint with an unticked row is held, not counted (fake rows)', () => {
+  const items = [
+    item(row('Restraint presence', 'only in SOURCE', { key: 'node 90' })), item(row('Restraint code set', 'only in SOURCE', { key: 'node 90' }), false),
+    item(row('Restraint presence', 'only in TARGET', { key: 'node 240' }), true, true), item(row('Restraint gap', 'only in TARGET', { key: 'node 240' }), false, true),
+    item(row('Restraint presence', 'only in SOURCE', { key: 'node 250' })),
+    item(row('Hanger presence', 'only in SOURCE', { family: 'Hangers', key: 'node 250' }), false),   // another family: holds nothing
+    item(row(RIGID_PRESENCE, 'only in SOURCE', { key: '40->50 rigid' })), item(row('Rigid weight', 'changed', { family: 'Rigids', key: '40->50 rigid' }), false),
+  ];
+  const s = structuralSummary(items, true);
+  assert.deepEqual([s.restraintsAdd, s.restraintsRemove, s.restraintsHeld, s.rigidsAdd], [1, 0, 2, 1]);
+  assert.equal(s.text, 'Structural: 1 restraint to add (into a free slot, or a new block where the node has none) · 2 restraints held '
+    + '(a row of it is unticked; a restraint is written whole) · 1 rigid to add');
+  const r = { sourceKey: 'node 90', targetKey: 'node 91' };
+  assert.equal(restraintGroup(r), r.sourceKey + '|' + r.targetKey);   // the view's group key is report-text.js restraintGroup
+});
+
+test('structural line agrees with the engine when a row of a restraint is unticked (EF-05 source -> supports-edits)', async () => {
+  const st = text('fixtures/uxml-v2-transfer/EF05/source.cii'), tt = text('fixtures/uxml-v2-transfer/EF05/supports-edits.cii');
+  const sb = bytes(st), tb = bytes(tt);
+  const S = readCiiForMap({ text: st, name: 's.cii', sha256: sha(sb), side: 'SOURCE' }), T = readCiiForMap({ text: tt, name: 't.cii', sha256: sha(tb), side: 'TARGET' });
+  const input = { map: mapCiiPair(S, T, {}, { createdAt: 'T' }), source: { bytes: sb, name: 's.cii', doc: S }, target: { bytes: tb, name: 't.cii', doc: T } };
+  const context = await buildCompareContext(input);
+  const report = await buildCompareReport(input, { context, createdAt: 'T' });
+  const keys = transferRowKeys(report), structure = restraintStructure(report);
+  const valueRow = (node) => report.rows.findIndex((r) => r.family === 'Restraints' && r.sourceKey === node && r.property !== 'Restraint presence' && transferTickable(r));
+  const off = new Set([valueRow('node 90'), valueRow('node 240')].map((i) => { assert.ok(i >= 0); return keys[i]; }));
+  const items = [], tick = [], untick = [];
+  report.rows.forEach((r, i) => {
+    if (r.family !== 'Restraints' || !transferTickable(r)) return;
+    const ticked = !off.has(keys[i]);
+    items.push({ row: r, ticked, removal: structure.get(restraintGroup(r)) === 'DELETE' }); (ticked ? tick : untick).push(keys[i]);
+  });
+  const s = structuralSummary(items, true);
+  const planned = planTransfer(context, report, { families: ['Restraints'], tick, untick, removeTargetOnly: true }).rows
+    .filter((r) => r.row.property === 'Restraint presence');
+  const going = (outcome) => planned.filter((r) => r.state !== 'NOT_TRANSFERRED' && r.row.outcome === outcome).length;
+  assert.equal(s.restraintsHeld, 2);
+  assert.equal(planned.filter((r) => r.reason === NOT_TRANSFERRED.RESTRAINT_GROUP_UNTICKED).length, 2);
+  assert.deepEqual([s.restraintsAdd, s.restraintsRemove], [going('only in SOURCE'), going('only in TARGET')]);
+  assert.match(s.text, /2 restraints held \(a row of it is unticked; a restraint is written whole\)/);
 });
 
 test('structural line on the screen: it follows the ticks and the remove box', async () => {

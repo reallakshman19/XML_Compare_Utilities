@@ -163,23 +163,30 @@ const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 /**
  * Before Write: what the ticked rows change in TARGET's structure. input: items [{ row, ticked, removal }] for the rows of
  * the picked families (ticked: offered and ticked; removal: a row of a restraint or rigid only TARGET has), removeOn (the
- * remove box). output: { restraintsAdd, restraintsRemove, rigidsAdd, rigidsRemove, pieces, onlyTarget, text }. Counted from
- * the presence rows (one per restraint or rigid) and the split piece rows (one per piece); whether an add goes into a free
- * slot or a new block, and whether a removal empties its block, the engine decides when writing.
+ * remove box). output: { restraintsAdd, restraintsRemove, rigidsAdd, rigidsRemove, pieces, onlyTarget, restraintsHeld, text }.
+ * Counted from the presence rows (one per restraint or rigid) and the split piece rows (one per piece); whether an add goes
+ * into a free slot or a new block, and whether a removal empties its block, the engine decides when writing. A restraint is
+ * written whole (transfer.js, RESTRAINT_GROUP_UNTICKED): with any offered row of it unticked it is held, not counted as an add
+ * or a removal (review round 1, S1).
  */
 export function structuralSummary(items, removeOn) {
+  const group = (row) => row.sourceKey + '|' + row.targetKey;      // the key of report-text.js restraintGroup
+  const held = new Set(items.filter((x) => x.row.family === 'Restraints' && !x.ticked).map((x) => group(x.row)));
+  const whole = (x) => x.row.family !== 'Restraints' || !held.has(group(x.row));
   const presence = (p) => items.filter((x) => x.row.property === p);
-  const add = (p) => presence(p).filter((x) => x.ticked && !x.removal && x.row.outcome === 'only in SOURCE').length;
-  const remove = (p) => (removeOn ? presence(p).filter((x) => x.ticked && x.removal).length : 0);
+  const add = (p) => presence(p).filter((x) => x.ticked && !x.removal && x.row.outcome === 'only in SOURCE' && whole(x)).length;
+  const remove = (p) => (removeOn ? presence(p).filter((x) => x.ticked && x.removal && whole(x)).length : 0);
   const out = {
     restraintsAdd: add('Restraint presence'), restraintsRemove: remove('Restraint presence'),
     rigidsAdd: add('Rigid presence'), rigidsRemove: remove('Rigid presence'),
     pieces: new Set(items.filter((x) => x.ticked && SPLIT_PIECE.test(x.row.mapStatus || '')).map((x) => x.row.targetKey)).size,
     onlyTarget: removeOn ? 0 : items.filter((x) => x.removal && /presence$/.test(x.row.property || '')).length,
+    restraintsHeld: presence('Restraint presence').filter((x) => x.ticked && !whole(x)).length,
   };
   const parts = [];
   if (out.restraintsAdd) parts.push(plural(out.restraintsAdd, 'restraint') + ' to add (into a free slot, or a new block where the node has none)');
   if (out.restraintsRemove) parts.push(plural(out.restraintsRemove, 'restraint') + ' to remove (a block left empty is taken out)');
+  if (out.restraintsHeld) parts.push(plural(out.restraintsHeld, 'restraint') + ' held (a row of it is unticked; a restraint is written whole)');
   if (out.rigidsAdd) parts.push(plural(out.rigidsAdd, 'rigid') + ' to add');
   if (out.rigidsRemove) parts.push(plural(out.rigidsRemove, 'rigid') + ' to remove');
   if (out.pieces) parts.push(plural(out.pieces, 'split piece') + ' to write');
