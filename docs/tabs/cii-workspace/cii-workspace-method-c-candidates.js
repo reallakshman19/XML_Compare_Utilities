@@ -89,7 +89,8 @@ export function findMethodCCandidates(source,target,pose,tolerance={x:100,y:100,
         targetWitness:t.incident,originalElements:t.incident?.map(i=>target.edges[i]?.witness).filter(Boolean)??[],
         od:t.od,wall:t.wall,degree:t.degree};
     }).filter(p=>p.residual.every((v,i)=>Math.abs(v)<=tol[i]+1e-9)).sort(rank);
-    // F5: the nearest TARGET node by one pass under `rank`, keeping the first of equals (the stable sort's [0]).
+    // F5: the nearest TARGET node by one pass under `rank`, keeping the first of equals (the stable sort's [0]). On CII
+    // input `rank` is a strict total order (finite distances; node ids are whole numbers), so this is the sort's first.
     let nearest=null;
     for(const t of targets){const residual=sub(t.xyz,xyz),c={target:t.id,residual,distance:length(residual)};
       if(nearest===null||rank(c,nearest)<0)nearest=c;}

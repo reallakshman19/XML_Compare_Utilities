@@ -9,8 +9,8 @@ values compared and written per piece, end data held; no engine change) is built
 and live, and U3 shows every structural change of a transfer before and after Write (§10.5). Engine fixes F1 and F2 are
 merged and live (Revisions 4.5, 4.6); F3 is closed without a code change (Revision 4.7, §13.8). The Owner's CAESAR II
 check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 makes a compare about 45% and a transfer about
-25% faster, with the same bytes (Revision 4.9, §12.5); S1 takes about another 10% off a transfer (Revision 4.10, §12.5); with engine fix F5 a
-transfer takes 19-35% less time than on main with F4 (Revision 4.11, §12.5).
+25% faster, with the same bytes (Revision 4.9, §12.5); S1 takes about another 10% off a transfer (Revision 4.10, §12.5); with S1 and engine fix
+F5 together, a transfer takes 19-35% less time than on main with F4 (Revision 4.11, §12.5).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -1401,7 +1401,7 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
-- **4.11 (17 Dec 2026, engine fix F5, speed):** review id sets once per builder, the scope order with a cached collator, the
+- **4.11 (17 Dec 2026, engine fix F5, speed; review round 1 (PR #351): approved with nits, wording fixed):** review id sets once per builder, the scope order with a cached collator, the
   nearest node in one pass; same results; with S1: BM2 with every stage 24.4 s to 16.0 s (-35%), EF-05 blocks out 17.1 s to 13.9 s (-19%), EF-05 free slots 16.1 s to 10.9 s (-32%) (§12.5, §0). Header and status.
 - **4.10 (17 Dec 2026, S1, speed; review round 1 (PR #350): approved with nits, wording and test fixed):** `loadNodeMap` maps once when no pick or untick is carried (transfer -7 to -13%, same bytes); the
   block-delete rounds are the engine's rule and stay; the engine's remaining costs are listed for F5 (§12.5, §0). Header and status.
