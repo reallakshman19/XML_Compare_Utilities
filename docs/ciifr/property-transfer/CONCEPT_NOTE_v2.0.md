@@ -1281,10 +1281,12 @@ Each step follows the usual cycle:
   node's restraint block is unique (`RESTRAINT_TARGET_EXISTING_BLOCK_UNIQUE_POINTER_REQUIRED`), and a node between two
   restrained elements gets there only when its neighbour's block is out. Each round needs the engine's plan on the new
   copy. (b) `loadNodeMap` (`map.js`) made the map twice, once to check the saved picks and unticks and once to apply
-  them. A transfer reloads the map once per stage copy and in the proof, with nothing carried, so the first map is used
-  (test `ciifr-property-s1-map-reload.test.mjs`). Same NEW file, rows, proof and new map on the three M4 pack inputs.
-  Transfer in node, main to S1: BM2 with every stage 26.8 s to 24.8 s (-8%), EF-05 blocks out 22.0 s to 19.2 s (-13%),
-  EF-05 free slots 20.1 s to 18.0 s (-11%). The rest is in the engine (profile, BM2): the review `Set`s rebuilt for every
+  them. A transfer reloads the user's map once per stage copy and in the proof; when the user picked or unticked no pair
+  (as on the M4 packs), nothing is carried and the first map is used; otherwise the map is made again, as before (test
+  `ciifr-property-s1-map-reload.test.mjs`, which counts the calls). Same NEW file, rows, proof and new map on the three
+  M4 pack inputs. Transfer in node, main to S1, two runs: BM2 with every stage 26.8 s to 24.8 s and 26.3 s to 22.8 s
+  (-8%, -13%), EF-05 blocks out and a new block 22.0 s to 19.2 s and 17.1 s to 15.9 s (-13%, -7%), EF-05 free slots and
+  new blocks 20.1 s to 18.0 s and 16.2 s to 14.6 s (-11%, -10%); the machine varies between runs by more than that. The rest is in the engine (profile, BM2): the review `Set`s rebuilt for every
   operation (`cii-workspace-transfer-plan.js`, about 3.4 s), the scope sort with `localeCompare` (`-transfer-scope.js`,
   2.3 s), the nearest-node sort for every SOURCE node (`-method-c-candidates.js`, about 4.4 s), and the pure-JS sha256 and
   byte copy on every intake (3.4 s). F5 would fix the first three with the same results, on the Owner's word.
@@ -1401,7 +1403,7 @@ Each step follows the usual cycle:
 ## 14. Change log
 - **4.11 (17 Dec 2026, engine fix F5, speed):** review id sets once per builder, the scope order with a cached collator, the
   nearest node in one pass; same results; with S1: BM2 with every stage 24.4 s to 16.0 s (-35%), EF-05 blocks out 17.1 s to 13.9 s (-19%), EF-05 free slots 16.1 s to 10.9 s (-32%) (§12.5, §0). Header and status.
-- **4.10 (17 Dec 2026, S1, speed):** `loadNodeMap` maps once when nothing is carried (transfer -8 to -13%, same bytes); the
+- **4.10 (17 Dec 2026, S1, speed; review round 1 (PR #350): approved with nits, wording and test fixed):** `loadNodeMap` maps once when no pick or untick is carried (transfer -7 to -13%, same bytes); the
   block-delete rounds are the engine's rule and stay; the engine's remaining costs are listed for F5 (§12.5, §0). Header and status.
 - **4.9 (17 Dec 2026, engine fix F4, speed; review round 1 (PR #349): approved with nits, wording fixed):** the five engine delta sorts use one key per row and a cached collator; same
   order and bytes; BM2 with every stage 32.6 s to 25.5 s (-22%), EF-05 blocks out and a new block 24.9 s to 17.8 s (-29%), EF-05 free slots and new blocks 22.6 s to 16.3 s (-28%) (§12.5, §0). Header and status.
