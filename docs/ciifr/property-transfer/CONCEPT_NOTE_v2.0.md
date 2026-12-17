@@ -631,11 +631,14 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     (Revision 4.12) **Equipment is written by place** (`equipment-rule.js`). No CAESAR record names its 33 values (the
     1001-P Input XML has no equipment element; the 3DC converter copies EQUIPMNT lines verbatim), but every CAESAR-written
     record in reach (1001-P 4, now a fixture; AML-78-SYS_007 2, in the 3DC benchmarks) has the same pattern: value 1 the
-    node (an end of the owning element), values 2-7 six non-zero numbers (they look like load limits), values 8-12 0/1
-    flags, values 13-34 zero, and no value after the node equal to a node number of its file. So values 2-34 are written
+    node (an end of the owning element), values 2-7 numbers that look like load limits (all six non-zero in 5 of the 6
+    records; 1001-P's record at node 110 holds 0, 8000, 0, 0, 0, 0), values 8-12 0/1 flags, values 13-34 zero, and no
+    value after the node equal to a node number of its file. So values 2-34 are written
     as values, labelled "Equipment row r field f", into the record TARGET already has at the mapped node; a record that
-    holds, after its node, a whole number above 1 that is a node of its own file (SOURCE or TARGET side) has none of its
-    fields written (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`), so a node number is never copied unmapped or overwritten. Nozzles
+    holds, after its node, a whole number that is a node number has none of its fields written
+    (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`): a TARGET record checked against TARGET's nodes, a SOURCE record against SOURCE's and
+    TARGET's nodes (so every file written passes the rule again; review round 1, N1); 0 is never a node, and a 1 is exempt
+    only at values 8-12, where the flags were measured (N2). So a node number is never copied unmapped or overwritten. Nozzles
     stay compared, not written (1001-P has none; only AML-78-SYS_007 does). The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
     fixed columns do not give the values read has no spans, and nothing in it is written); each report row carries its
     TARGET span and the SOURCE number, so no label is parsed;
@@ -1136,7 +1139,7 @@ Each step follows the usual cycle:
 | **M2b** | Report: remaining families (rows 7-11) | XCU parser sections + delta modules | G3 | per-family synthetic edits shown exactly |
 | **M3** | Transfer into existing fields + proof panel; U2 | XCU `property-transfer/transfer.js` (new); review input from picks (Writer 1B, incl. rigid weight) | G4 | §7.4 proof passes on the test pair, BM2 and RMS-BLOW-1 (WSW once confirmed public); Owner opens the result in CAESAR II |
 | **M3a** | (Revision 2.8) M3 for the engine-written families (process, wall, restraint values, rigid weight, node names, SIF values) | XCU `property-transfer/transfer.js`, `transfer-worker.js`, `transfer-view.js` (new, served copy), `report-view.js` (`onReport`, N4), page section | G4 | **Built 6 Dec**: proof on the demo pair, BM2, RMS-BLOW-1, S1 (v14); CAESAR II check open (§12.6) |
-| **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written, until their fields are named) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers (review round 1: node fields, integer fields, touching rows) |
+| **M3b** | Transfer of auxiliary record fields (bends, reducers, flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written, until their fields are named; (Revision 4.12) equipment written by place, `equipment-rule.js`, §7.2) | XCU `property-transfer/record-writer.js`, `record-spans.js` (new); spans in `aux-records.js`, `miscel-records.js`; rows in `aux-compare.js`, `vector-compare.js`; `transfer.js`, `report-text.js`, `transfer-view.js`, page | — | **Built 6 Dec** (Rev 2.9): proof on RMS-BLOW-1 (v11), S1 (v14), SOURCE 3 (v11), synthetic hangers (review round 1: node fields, integer fields, touching rows) |
 | **M4** | Structural transfer (add/remove restraint, rigid, …) and the split-element decision (§5.6); U3 | XCU, existing slot writer + Writer 2 routes; new-block writer | G8 | **Done 15 Dec** (Revision 4.4): M4a, M4c, M4b, M4d, M4e merged and live (rows below in delivery order); U3 delivered; one CAESAR II pack for M4 (`step7/mct/caesar-pack-m4-all`, outside the repo; §12.6): BM2 with every stage in one transfer, EF-05 in two transfers (blocks taken out and a new block; free slots and new blocks) |
 | **M4a** | (Revision 3.0) Restraints added into, or removed from, the existing restraint blocks of TARGET (engine slot writer, Writer 1B) | XCU `property-transfer/transfer.js`, `report-text.js`, `transfer-view.js` (served copy), page (remove box) | G8 (part) | **Built 6 Dec**: proof on EF-05 source/supports-edits/step10 and BM2 source/step10, both ways; CAESAR II check open (§12.6). Next: M4c new restraint block (engine change E2, Owner's word) |
 | **M4c** | (Revision 4.0) A restraint added where TARGET has no restraint block: the engine appends a new, empty block (E2), then Writer 1B fills it | XCU engine (new): `cii-workspace-writer2-restraint-block-append-plan.js`, `-write.js`, `-validation.js`; `property-transfer/transfer.js`, `transfer-view.js` (served copy) | G8 (restraints) | **Built 7 Dec**: proof on EF-05 step10/supports-edits to source and BM2 both ways; CAESAR II check before merge (§12.6) |
@@ -1370,6 +1373,10 @@ Each step follows the usual cycle:
    SI (mm) set) and the engine's geometry reader needs "SI (mm)"; that rule is kept. So equipment is written by place
    under the measured rule (§7.2), tested on synthetic records on RMS-BLOW-1, with 1001-P's own records checked against
    the rule. Nozzles need AML-78-SYS_007 in XCU (Owner question: only if AML-78 is not a client project name).
+   Known limit (review round 1 of PR #353): in a model whose node numbers reach the thousands, a whole-number limit such as
+   8000 may equal a node number, and that record is then refused (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`), listed, not written.
+   It fails safe; naming the values from CAESAR II (the pack `caesar-pack-eq` asks the Owner) would let the rule check only
+   the values that can hold a node.
 10. (Revision 3.0) **A cleared restraint slot stays in its block.** M4a removes a restraint by writing the empty-slot
     values over it (the engine's qualified template); the block, its pointer and the CONTROL count stay. A block whose
     every slot is then empty is still pointed to. Whether CAESAR II reads such a block as "no restraint" is the Owner's
@@ -1420,7 +1427,8 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
-- **4.12 (17 Dec 2026, equipment write):** 1001-P in XCU as a fixture; equipment values 2-34 written by place into
+- **4.12 (17 Dec 2026, equipment write; review round 1 (PR #353): approved with nits, wording fixed, SOURCE values checked
+  against TARGET's nodes too, a 1 exempt only at the flag places, §11 row and a known limit in §13.9):** 1001-P in XCU as a fixture; equipment values 2-34 written by place into
   TARGET's existing record, the node, pointer and count never; `EQUIPMENT_VALUE_LOOKS_LIKE_NODE` (§7.2, §7.5, §13.9, §0).
   Header and status.
 - **4.11 (17 Dec 2026, engine fix F5, speed; review round 1 (PR #351): approved with nits, wording fixed):** review id sets once per builder, the scope order with a cached collator, the

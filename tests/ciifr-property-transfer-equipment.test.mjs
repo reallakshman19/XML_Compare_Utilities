@@ -147,3 +147,33 @@ test('equipment rule on the real CAESAR records: 1001-P\'s 4 records hold no nod
   // 0 and 1 (the flags) are never node-like, even where a file has a node 1.
   assert.deepEqual([...nodeLikeEquipmentNodes(read, new Set([...nodes, '1']))], []);
 });
+
+test('equipment (review round 1, N1): a SOURCE value that is a TARGET node, though not a SOURCE node, is not copied', async () => {
+  // TARGET renumbered by +5000: SOURCE's value 3 is then a TARGET node only. Written, it would make a file the rule refuses.
+  const moved = makeSyntheticPair(RMS, [{ kind: 'RENUMBER', from: 1, add: 5000 }]).text;
+  const tNodeOnly = Number(E2.to) + 5000;
+  assert.equal(RMS_NODES.has(String(tNodeOnly)), false);
+  const S = withEquipment(RMS, [[E1.number, record(E1.to, [LIMITS_A[0], tNodeOnly, ...LIMITS_A.slice(2)], FLAGS_A)]]);
+  const T = withEquipment(moved, [[E1.number, record(Number(E1.to) + 5000, LIMITS_B, FLAGS_B)]]);
+  const { result } = await transfer(S, T);
+  const rows = equipmentRows(result).filter((r) => r[0] !== 'Equipment presence');
+  assert.ok(rows.length >= 6);
+  for (const r of rows) assert.deepEqual(r.slice(1), ['NOT_TRANSFERRED', EQUIPMENT_NODE_LIKE], r[0]);
+  assert.equal(result.written, false);
+  // The same SOURCE into an un-renumbered TARGET: the value is no node of either file, so it is written.
+  const plain = await transfer(S, withEquipment(RMS, [[E1.number, record(E1.to, LIMITS_B, FLAGS_B)]]));
+  assert.equal(plain.result.written, true);
+  assert.deepEqual(failed(plain.result.proof), []);
+});
+
+test('equipment (review round 1, N2): a 1 is exempt only at values 8-12, where the flags were measured', () => {
+  const read = readAuxRecords(P1001, 'EQUIPMNT');
+  const nodes = new Set([...read.elements.flatMap((e) => [String(e.from), String(e.to)]), '1']);
+  assert.deepEqual([...nodeLikeEquipmentNodes(read, nodes)], [], 'the flags (1 at values 8-12) are not nodes');
+  // Record 1 (node 10), value 2 "10699.4" -> 1 (width kept): with a node 1 in the file, the record is refused; without, not.
+  const line = '    10.0000      10699.4      10699.4      7999.59      6400.00      4300.00    ';
+  const one = P1001.replace(line, '    10.0000      1.00000      10699.4      7999.59      6400.00      4300.00    ');
+  assert.deepEqual([...nodeLikeEquipmentNodes(readAuxRecords(one, 'EQUIPMNT'), nodes)], ['10']);
+  nodes.delete('1');
+  assert.deepEqual([...nodeLikeEquipmentNodes(readAuxRecords(one, 'EQUIPMNT'), nodes)], []);
+});

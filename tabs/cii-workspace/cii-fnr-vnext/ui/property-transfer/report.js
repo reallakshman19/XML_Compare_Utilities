@@ -517,7 +517,9 @@ function reportFromContext(context, options) {
     const sRead = readAuxRecords(sourceText, kind), tRead = readAuxRecords(targetText, kind);
     const result = compareNodeVectors(kind, family, nodePairs, sRead, tRead, nodeStatus);
     // Equipment write (Rev 4.12): a record holding a node-like value on either side marks all its rows; none is written.
-    const nodeLike = kind === 'EQUIPMNT' ? [nodeLikeEquipmentNodes(sRead, sNode), nodeLikeEquipmentNodes(tRead, tNode)] : null;
+    // A SOURCE value is checked against both files' nodes, so the written file passes the rule again (review round 1, N1).
+    const nodeLike = kind === 'EQUIPMNT' ? [nodeLikeEquipmentNodes(sRead, new Set([...sNode.keys(), ...tNode.keys()])),
+      nodeLikeEquipmentNodes(tRead, tNode)] : null;
     for (const item of result.items) {
       if (nodeLike && (nodeLike[0].has(String(item.sourceNode)) || nodeLike[1].has(String(item.targetNode)))) item.nodeLikeRecord = true;
       // Held and not-mapped records are named, not compared properties.
