@@ -89,8 +89,10 @@ export function findMethodCCandidates(source,target,pose,tolerance={x:100,y:100,
         targetWitness:t.incident,originalElements:t.incident?.map(i=>target.edges[i]?.witness).filter(Boolean)??[],
         od:t.od,wall:t.wall,degree:t.degree};
     }).filter(p=>p.residual.every((v,i)=>Math.abs(v)<=tol[i]+1e-9)).sort(rank);
-    const nearest=targets.map(t=>({target:t.id,residual:sub(t.xyz,xyz),
-      distance:length(sub(t.xyz,xyz))})).sort(rank)[0]||null;
+    // F5: the nearest TARGET node by one pass under `rank`, keeping the first of equals (the stable sort's [0]).
+    let nearest=null;
+    for(const t of targets){const residual=sub(t.xyz,xyz),c={target:t.id,residual,distance:length(residual)};
+      if(nearest===null||rank(c,nearest)<0)nearest=c;}
     const segment=alternatives.length?null:nearestSegment(xyz,target,eligible);
     return {source:s.id,member:source.member,sourceSha:source.sha256,targetSha:target.sha256,
       xyz,original:s.xyz,nodeName:s.nodeName,degree:s.degree,sourceWitness:s.incident,

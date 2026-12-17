@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.10** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026, the Owner's CAESAR II check of the F1, M4 and M4e packs passed on 17 Dec 2026, the engine's delta row order with one cached collator (engine fix F4, transfer speed) on 17 Dec 2026, one map per stage reload (S1, transfer speed) on 17 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.11** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026, the Owner's CAESAR II check of the F1, M4 and M4e packs passed on 17 Dec 2026, the engine's delta row order with one cached collator (engine fix F4, transfer speed) on 17 Dec 2026, one map per stage reload (S1, transfer speed) on 17 Dec 2026, three engine hot spots with the same results (engine fix F5, transfer speed) on 17 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
@@ -9,7 +9,8 @@ values compared and written per piece, end data held; no engine change) is built
 and live, and U3 shows every structural change of a transfer before and after Write (§10.5). Engine fixes F1 and F2 are
 merged and live (Revisions 4.5, 4.6); F3 is closed without a code change (Revision 4.7, §13.8). The Owner's CAESAR II
 check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 makes a compare about 45% and a transfer about
-25% faster, with the same bytes (Revision 4.9, §12.5); S1 takes about another 10% off a transfer (Revision 4.10, §12.5).
+25% faster, with the same bytes (Revision 4.9, §12.5); S1 takes about another 10% off a transfer (Revision 4.10, §12.5); with engine fix F5 a
+transfer takes 19-35% less time than on main with F4 (Revision 4.11, §12.5).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -18,6 +19,7 @@ check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 m
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
+| 17 Dec | "ok proceed with F5" (to: "Shall I build F5 (the three engine speed fixes) once S1's checks pass?") | §12.5: `cii-workspace-transfer-plan.js` makes the review's id sets once per operation builder; `-transfer-scope.js` orders the operations with one key each and a cached collator; `-method-c-candidates.js` finds the nearest TARGET node in one pass under the same rank (and their served copies); the same results. |
 | 17 Dec | "ok proceed with S1" (to: "Shall I start S1 now?") | §12.5: S1 in CIIFR code only: `loadNodeMap` maps once when no pick or untick is carried; the block-delete rounds stay (the engine's unique-pointer rule decides them); the rest of the time is in the engine (F5, on the Owner's word). |
 | 17 Dec | "ok proceed" (to: "push the note commit as a draft PR and build F4 (the engine sort fix) now?") | §12.5: the five engine delta sorts (`cii-workspace-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, and their served copies) build one key per row and compare with a cached `Intl.Collator(undefined, { numeric: true })` (one per file); the order, the report and every written byte stay the same. |
 | 17 Dec | "works proceed" (to: "Did all three packs open and pass the error check in CAESAR II?") | §12.6: the F1, M4 and M4e packs open in CAESAR II and pass its error check, with the values their READMEs list; the CAESAR II checks of F1 and M4a-M4e are done. |
@@ -1286,6 +1288,15 @@ Each step follows the usual cycle:
   operation (`cii-workspace-transfer-plan.js`, about 3.4 s), the scope sort with `localeCompare` (`-transfer-scope.js`,
   2.3 s), the nearest-node sort for every SOURCE node (`-method-c-candidates.js`, about 4.4 s), and the pure-JS sha256 and
   byte copy on every intake (3.4 s). F5 would fix the first three with the same results, on the Owner's word.
+- (Revision 4.11) **Engine fix F5 (17 Dec 2026).** (1) `cii-workspace-transfer-plan.js`: the review's rejected, locked and
+  reviewed id sets are made once per call of an operation builder (`reviewAuthorityFor`, `rowAuthorityFor`; the builders
+  are synchronous); they were made again for every row. (2) `cii-workspace-transfer-scope.js`: the operations are ordered
+  with one key each and a cached `Intl.Collator(undefined, { numeric: true })` (as F4). (3)
+  `cii-workspace-method-c-candidates.js`: the nearest TARGET node of each SOURCE node is found in one pass under the same
+  `rank` (distance, then id), keeping the first of equals, where every TARGET node was sorted. Served copies the same.
+  Same node maps on four public pairs, same method-c rows on three pairs and two tolerances, same transfers (rows, NEW
+  file, proof, audit, new map) on the EF-05 demo pair and BM2; the authority lookups answer as the rules they replace for
+  every combination (test `ciifr-engine-f5-speed.test.mjs`). Transfer in node, main (with F4) to S1 + F5: BM2 with every stage 24.4 s to 16.0 s (-35%), EF-05 blocks out 17.1 s to 13.9 s (-19%), EF-05 free slots 16.1 s to 10.9 s (-32%).
 
 ### 12.6 Owner checks
 - The new TARGET opens in CAESAR II without errors.
@@ -1388,6 +1399,8 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.11 (17 Dec 2026, engine fix F5, speed):** review id sets once per builder, the scope order with a cached collator, the
+  nearest node in one pass; same results; with S1: BM2 with every stage 24.4 s to 16.0 s (-35%), EF-05 blocks out 17.1 s to 13.9 s (-19%), EF-05 free slots 16.1 s to 10.9 s (-32%) (§12.5, §0). Header and status.
 - **4.10 (17 Dec 2026, S1, speed):** `loadNodeMap` maps once when nothing is carried (transfer -8 to -13%, same bytes); the
   block-delete rounds are the engine's rule and stay; the engine's remaining costs are listed for F5 (§12.5, §0). Header and status.
 - **4.9 (17 Dec 2026, engine fix F4, speed; review round 1 (PR #349): approved with nits, wording fixed):** the five engine delta sorts use one key per row and a cached collator; same
