@@ -57,7 +57,7 @@ const BEND_FIELDS = [
 export const VECTOR_SLOT_ROWS = 10, VECTOR_COUNT = 9, VECTOR_COMPONENTS = 6;
 const VECTOR_SHAPE = Object.freeze([1, ...repeat(VECTOR_COUNT, VECTOR_COMPONENTS), 1, ...repeat(VECTOR_COUNT, VECTOR_COMPONENTS)]);
 const SLOT_VALUES = 1 + VECTOR_COUNT * VECTOR_COMPONENTS;   // flat values per slot: node + 54
-// Equipment records (note §6.2.4, measured on the CAESAR-written 1001-P and AML-78-SYS_007, v11, 6 records): 6 rows,
+// Equipment records (note §6.2.4, measured on the CAESAR-written 1001-P and 78-SYS_007, v11, 6 records): 6 rows,
 // 34 values; value 1 is the equipment's node (an end of the owning element), so the record is node-owned like a vector slot.
 export const EQUIPMENT_SHAPE = Object.freeze([6, 6, 5, 6, 6, 5]);
 // The 3DC writer writes [second diameter, 0, angle, 0, 0]; CAESAR (SOURCE 3) stores the far-end wall in field 2.

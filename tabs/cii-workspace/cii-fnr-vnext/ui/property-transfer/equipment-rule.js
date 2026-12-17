@@ -1,7 +1,7 @@
 /* CIIFR Compare & Transfer, equipment write (concept note Rev 4.12, §7.2, §13.9): the one rule that lets the record writer
  * write equipment fields although no CAESAR record names them. Read only, pure.
  *
- * Measured on every CAESAR-written equipment record in reach (1001-P: 4, in XCU as a fixture; AML-78-SYS_007: 2, 3DC):
+ * Measured on every CAESAR-written equipment record in reach (1001-P: 4, in XCU as a fixture; 78-SYS_007: 2, 3DC):
  * value 1 is the node; values 2-7 hold numbers that look like load limits (all six non-zero in 5 of the 6 records; 1001-P's
  * record at node 110 holds 0, 8000, 0, 0, 0, 0); values 8-12 are 0/1 flags; values 13-34 are 0; no value after the node
  * equals a node number of its file. So the values after the node are written as values, labelled by place ("Equipment row r
