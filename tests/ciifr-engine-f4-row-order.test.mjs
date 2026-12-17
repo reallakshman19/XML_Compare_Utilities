@@ -1,6 +1,6 @@
 // CIIFR engine fix F4 (transfer speed, concept note §12.5): five engine steps sorted their delta rows with a comparator that
 // built two key strings and called localeCompare(…, undefined, { numeric: true }) on every comparison: about 30% of a compare
-// and of a transfer. Each now builds one key per row and compares with one cached Intl.Collator(undefined, { numeric: true }),
+// and of a transfer. Each now builds one key per row and compares with a cached Intl.Collator(undefined, { numeric: true }) (one per file),
 // which is what localeCompare with those arguments uses; the sort is stable, so the order (and every byte after it) is the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,8 +17,8 @@ const oldOrder = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const ROW_ORDER = new Intl.Collator(undefined, { numeric: true });
 const keyOf = (r) => `${r.sourceIdentity}|${r.category}|${r.property}`;
 
-// Recorded on main 4d64ff5d before F4 (D:/t/f4-measure/vec.mjs): sha256 (16) of the delta row order, of the whole delta set
-// and of the whole report (createdAt fixed).
+// Recorded before F4 on main 4d64ff5d (the engine and fixtures are the same at 6e252815, F4's base; only the note differs), with
+// compare() below: sha256 (16) of the delta row order, of the whole delta set and of the whole report (createdAt fixed).
 const PAIRS = [
   ['uxml-v2-transfer/EF05/source.cii', 'uxml-v2-transfer/EF05-on/step10.cii', 20136, 'a7e43213ba763fe9', '96e9bb381c3e85e7', 'ef1c759f3235735f'],
   ['uxml-v2-transfer/EF05/supports-edits.cii', 'uxml-v2-transfer/EF05/source.cii', 20056, '1443f3f816b5a313', 'b01a9cc0228436da', 'aee66d2ddc0e29da'],

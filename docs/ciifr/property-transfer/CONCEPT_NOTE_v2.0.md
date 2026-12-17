@@ -8,8 +8,8 @@ values compared and written per piece, end data held; no engine change) is built
 (no public pair has a split element). **M4 is done** (Revision 4.4, 15 Dec 2026): M4a, M4c, M4b, M4d and M4e are merged
 and live, and U3 shows every structural change of a transfer before and after Write (§10.5). Engine fixes F1 and F2 are
 merged and live (Revisions 4.5, 4.6); F3 is closed without a code change (Revision 4.7, §13.8). The Owner's CAESAR II
-check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 makes every compare and transfer about a
-quarter faster with the same bytes (Revision 4.9, §12.5).
+check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 makes a compare about 45% and a transfer about
+25% faster, with the same bytes (Revision 4.9, §12.5).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -18,7 +18,7 @@ quarter faster with the same bytes (Revision 4.9, §12.5).
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
-| 17 Dec | "ok proceed" (to: "push the note commit as a draft PR and build F4 (the engine sort fix) now?") | §12.5: the five engine delta sorts (`cii-workspace-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, and their served copies) build one key per row and compare with one cached `Intl.Collator(undefined, { numeric: true })`; the order, the report and every written byte stay the same. |
+| 17 Dec | "ok proceed" (to: "push the note commit as a draft PR and build F4 (the engine sort fix) now?") | §12.5: the five engine delta sorts (`cii-workspace-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, and their served copies) build one key per row and compare with a cached `Intl.Collator(undefined, { numeric: true })` (one per file); the order, the report and every written byte stay the same. |
 | 17 Dec | "works proceed" (to: "Did all three packs open and pass the error check in CAESAR II?") | §12.6: the F1, M4 and M4e packs open in CAESAR II and pass its error check, with the values their READMEs list; the CAESAR II checks of F1 and M4a-M4e are done. |
 | 17 Dec | "Close F3" (to: "close F3 with a note entry, or plan the parser reader rebuild?") | §13.8: no change to `parser/`; putting a space between touching v14 numbers makes no reader output correct (F3 plan, `step7/mct/eng-fixes-plan/f3/F3-PLAN.md`); CIIFR reads through fixed-field decoders and keeps `RECORD_TARGET_NUMBERS_TOUCH`; rebuilding the shared BEND, FORCMNT and RESTRANT readers is a separate task across tabs, not planned. |
 | 11 Dec | "Yes, build it" (to: "Should element-wide values be copied to every piece of a split element?") | M4e (`step7/mct/M4E-PLAN.md`): no public pair has a split, merged or ambiguous element; ELEMENTS rows 1-11 hold every value on every element, so a CAESAR break gives each piece its own copy. Element-wide values are compared and written per piece; pieces of more than one OD or stored against the element hold it; end data is held; merged and ambiguous stay held (§5.6). |
@@ -1266,8 +1266,8 @@ Each step follows the usual cycle:
 - (Revision 4.9) **Engine fix F4 (17 Dec 2026).** Measured on main (plan `step7/mct/speed-plan/SPEED-PLAN.md`): a compare
   costs 3-4 s and a transfer runs one after each structural stage, one per block-delete round and one in the proof (BM2
   with every stage: 7); five engine sorts of the delta rows took about 30% of it, as each comparison built two key strings
-  and called `localeCompare(…, undefined, { numeric: true })`. Each now builds one key per row and compares with one
-  cached `Intl.Collator(undefined, { numeric: true })` (what `localeCompare` with those arguments uses; the sort is stable),
+  and called `localeCompare(…, undefined, { numeric: true })`. Each now builds one key per row and compares with a
+  cached `Intl.Collator(undefined, { numeric: true })`, one per file (what `localeCompare` with those arguments uses; the sort is stable),
   so the order is the same. Same delta sets and reports on four public pairs (recorded sha256 of main, test
   `ciifr-engine-f4-row-order.test.mjs`); same NEW file, rows, proof and new map on the three M4 pack inputs. Transfer in
   node, main to F4: BM2 with every stage 32.6 s to 25.5 s (-22%), EF-05 blocks out and a new block 24.9 s to 17.8 s (-29%), EF-05 free slots and new blocks 22.6 s to 16.3 s (-28%); the report alone (speed.mjs, a file against
@@ -1375,7 +1375,7 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
-- **4.9 (17 Dec 2026, engine fix F4, speed):** the five engine delta sorts use one key per row and one cached collator; same
+- **4.9 (17 Dec 2026, engine fix F4, speed; review round 1 (PR #349): approved with nits, wording fixed):** the five engine delta sorts use one key per row and a cached collator; same
   order and bytes; BM2 with every stage 32.6 s to 25.5 s (-22%), EF-05 blocks out and a new block 24.9 s to 17.8 s (-29%), EF-05 free slots and new blocks 22.6 s to 16.3 s (-28%) (§12.5, §0). Header and status.
 - **4.8 (17 Dec 2026, CAESAR II packs passed):** the Owner's CAESAR II check of the F1, M4 and M4e packs passed: every
   TARGET and NEW file opens and passes the error check, values as listed (§12.6, §0). Header and status. No code change.
