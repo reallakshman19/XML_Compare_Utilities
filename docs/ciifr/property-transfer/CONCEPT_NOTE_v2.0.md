@@ -1,12 +1,13 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.6** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.7** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
 values compared and written per piece, end data held; no engine change) is built (Revision 4.3), on synthetic pairs
 (no public pair has a split element). **M4 is done** (Revision 4.4, 15 Dec 2026): M4a, M4c, M4b, M4d and M4e are merged
-and live, and U3 shows every structural change of a transfer before and after Write (§10.5).
+and live, and U3 shows every structural change of a transfer before and after Write (§10.5). Engine fixes F1 and F2 are
+merged and live (Revisions 4.5, 4.6); F3 is closed without a code change (Revision 4.7, §13.8).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -15,6 +16,7 @@ and live, and U3 shows every structural change of a transfer before and after Wr
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
+| 17 Dec | "Close F3" (to: "close F3 with a note entry, or plan the parser reader rebuild?") | §13.8: no change to `parser/`; putting a space between touching v14 numbers makes no reader output correct (F3 plan, `step7/mct/eng-fixes-plan/f3/F3-PLAN.md`); CIIFR reads through fixed-field decoders and keeps `RECORD_TARGET_NUMBERS_TOUCH`; rebuilding the shared BEND, FORCMNT and RESTRANT readers is a separate task across tabs, not planned. |
 | 11 Dec | "Yes, build it" (to: "Should element-wide values be copied to every piece of a split element?") | M4e (`step7/mct/M4E-PLAN.md`): no public pair has a split, merged or ambiguous element; ELEMENTS rows 1-11 hold every value on every element, so a CAESAR break gives each piece its own copy. Element-wide values are compared and written per piece; pieces of more than one OD or stored against the element hold it; end data is held; merged and ambiguous stay held (§5.6). |
 | 11 Dec | "can you work in auto mode and proceed. Merge approved. follow the plan" | M4e built, pushed and reviewed without stopping; merge approved by the Owner. |
 | 8 Dec | "Plan step 1" | M4d measured and planned (`step7/mct/M4D-PLAN.md`): no public pair, and no pair CAESAR II wrote, has a rigid added or removed; a rigid is one RIGID row (weight, type code), its element's pointer (ELEMENTS row 13, field 2) is its row number, CONTROL row 2 field 2 is the row count; CAESAR II's own files keep the rows out of element order; no engine route adds or removes a rigid. |
@@ -1288,6 +1290,18 @@ Each step follows the usual cycle:
    CAESAR left touching: the space it needs would make the intake read the record, so the re-read would differ (listed
    `RECORD_TARGET_NUMBERS_TOUCH`). Whether the intake should read fixed columns there is an engine question for the Owner
    (engine files unchanged here).
+   (Revision 4.7) **Closed for CIIFR (F3, 17 Dec 2026), no code change.** Measured on main dac527e0 over 27 repo CII files
+   (11 with touching numbers; plan and probes in `step7/mct/eng-fixes-plan/f3/`, outside the repo): putting a space back
+   between touching numbers in the shared parser makes no output more correct. The parser's BEND, FORCMNT and RESTRANT
+   readers do not read CAESAR II's block layout: the BEND reader takes column 0 as an element number (a bend is 3 rows),
+   so it flags no real bend in any file (BM2 0 of 65, EF-05 0 of 77, T 0 of 317); with the space, T would get 13 flags, 3
+   right by chance. The FORCMNT reader reads each row as "node fx fy fz", and the RESTRANT reader takes the type code as a
+   degree of freedom; the space only moves those wrong values. Elements, nodes, rigids, CONTROL and units are read by fixed
+   fields and do not change. CIIFR reads every record through the fixed-field decoders, so its compare and transfer are
+   not affected, and the writer refusal `RECORD_TARGET_NUMBERS_TOUCH` stays as it is. Rebuilding those readers on the
+   fixed-field block layout would put BEND types into the XML graph for every CII file with bends, a visible change in
+   XML compare, the CII Workspace counts and pcf2glb: a separate task with the lanes that own those tabs, on the Owner's
+   word; not planned here.
 9. (Revision 2.9) **Nozzle and equipment records** are in no public XCU file, and no CAESAR record in XCU names their fields.
    M3b compares them and does not write them (review round 1); they can be written once a CAESAR record names which fields
    are node numbers or codes, for example the 3DC benchmarks with such records, if they may be copied into XCU (Owner
@@ -1342,6 +1356,9 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.7 (17 Dec 2026, F3 closed):** touching v14 numbers closed for CIIFR without a code change (§13.8, §0): a space between
+  touching numbers in the shared parser makes no reader output correct; CIIFR reads by fixed fields; `RECORD_TARGET_NUMBERS_TOUCH`
+  stays; a rebuild of the parser's BEND, FORCMNT and RESTRANT readers is a separate task across tabs. Header and status.
 - **4.6 (16 Dec 2026, engine fix F2):** the engine's restraint clear is refused when TARGET keeps the record in another
   element's block (§13.15, §7.2 M4a); public plans unchanged; no CAESAR II pack. Review round 1 (PR #346): approved,
   nits only: the refusal names the record's block and slot (not the wrong one), the second check is a reader guard, and
