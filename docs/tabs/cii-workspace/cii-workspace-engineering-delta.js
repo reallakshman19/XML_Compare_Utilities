@@ -1,5 +1,7 @@
 import { CII_WORKSPACE_SCHEMAS, deepFreeze, stableId, stableStringify } from './cii-workspace-contracts.js';
 import { registeredCiiPoint } from './cii-workspace-geometry.js';
+// F4: the row order of the deltas (numeric collation, as localeCompare(…, undefined, { numeric: true })), made once.
+const ROW_ORDER = new Intl.Collator(undefined, { numeric: true });
 
 function edgeMap(graph) { return new Map((graph?.edges || []).map((edge) => [String(edge.elementId), edge])); }
 function nodeMap(graph) { return new Map((graph?.nodes || []).map((node) => [String(node.id), node])); }
@@ -402,7 +404,9 @@ export function buildCiiEngineeringDeltas(sourceDocument, targetDocument, source
     ...elementDeltas(correspondence?.elementRows, sourceDocument, targetDocument, sourceGraph, targetGraph, correspondence?.nodeRows, options),
     ...componentDeltas(correspondence?.componentRows, correspondence?.elementRows, sourceGraph, targetGraph, options),
   ];
-  rows.sort((a, b) => `${a.sourceIdentity}|${a.category}|${a.property}`.localeCompare(`${b.sourceIdentity}|${b.category}|${b.property}`, undefined, { numeric: true }));
+  // F4: one key per row and one collator (the same order as localeCompare with these options; the sort is stable).
+  const rowKey = new Map(rows.map((row) => [row, `${row.sourceIdentity}|${row.category}|${row.property}`]));
+  rows.sort((a, b) => ROW_ORDER.compare(rowKey.get(a), rowKey.get(b)));
   const changedRows = rows.filter((row) => row.changed);
   return deepFreeze({
     schema: CII_WORKSPACE_SCHEMAS.engineeringDeltaSet,

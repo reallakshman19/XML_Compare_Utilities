@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.8** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026, the Owner's CAESAR II check of the F1, M4 and M4e packs passed on 17 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.9** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026, the Owner's CAESAR II check of the F1, M4 and M4e packs passed on 17 Dec 2026, the engine's delta row order with one cached collator (engine fix F4, transfer speed) on 17 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
@@ -8,7 +8,8 @@ values compared and written per piece, end data held; no engine change) is built
 (no public pair has a split element). **M4 is done** (Revision 4.4, 15 Dec 2026): M4a, M4c, M4b, M4d and M4e are merged
 and live, and U3 shows every structural change of a transfer before and after Write (§10.5). Engine fixes F1 and F2 are
 merged and live (Revisions 4.5, 4.6); F3 is closed without a code change (Revision 4.7, §13.8). The Owner's CAESAR II
-check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6).
+check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 makes every compare and transfer about a
+quarter faster with the same bytes (Revision 4.9, §12.5).
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -17,6 +18,7 @@ check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6).
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
+| 17 Dec | "ok proceed" (to: "push the note commit as a draft PR and build F4 (the engine sort fix) now?") | §12.5: the five engine delta sorts (`cii-workspace-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, and their served copies) build one key per row and compare with one cached `Intl.Collator(undefined, { numeric: true })`; the order, the report and every written byte stay the same. |
 | 17 Dec | "works proceed" (to: "Did all three packs open and pass the error check in CAESAR II?") | §12.6: the F1, M4 and M4e packs open in CAESAR II and pass its error check, with the values their READMEs list; the CAESAR II checks of F1 and M4a-M4e are done. |
 | 17 Dec | "Close F3" (to: "close F3 with a note entry, or plan the parser reader rebuild?") | §13.8: no change to `parser/`; putting a space between touching v14 numbers makes no reader output correct (F3 plan, `step7/mct/eng-fixes-plan/f3/F3-PLAN.md`); CIIFR reads through fixed-field decoders and keeps `RECORD_TARGET_NUMBERS_TOUCH`; rebuilding the shared BEND, FORCMNT and RESTRANT readers is a separate task across tabs, not planned. |
 | 11 Dec | "Yes, build it" (to: "Should element-wide values be copied to every piece of a split element?") | M4e (`step7/mct/M4E-PLAN.md`): no public pair has a split, merged or ambiguous element; ELEMENTS rows 1-11 hold every value on every element, so a CAESAR break gives each piece its own copy. Element-wide values are compared and written per piece; pieces of more than one OD or stored against the element hold it; end data is held; merged and ambiguous stay held (§5.6). |
@@ -1261,6 +1263,16 @@ Each step follows the usual cycle:
 - (Revision 2.8) Transfer, measured 6 Dec: EF-05 demo pair about 10 s in the browser (Worker, progress shown: compare
   again about 4 s, write about 2 s, proof about 5 s); RMS-BLOW-1 about 1-2 s, S1 under 1 s in node. No target is set yet;
   reusing the report's engine run in the same Worker would save about 4 s (open point §13).
+- (Revision 4.9) **Engine fix F4 (17 Dec 2026).** Measured on main (plan `step7/mct/speed-plan/SPEED-PLAN.md`): a compare
+  costs 3-4 s and a transfer runs one after each structural stage, one per block-delete round and one in the proof (BM2
+  with every stage: 7); five engine sorts of the delta rows took about 30% of it, as each comparison built two key strings
+  and called `localeCompare(…, undefined, { numeric: true })`. Each now builds one key per row and compares with one
+  cached `Intl.Collator(undefined, { numeric: true })` (what `localeCompare` with those arguments uses; the sort is stable),
+  so the order is the same. Same delta sets and reports on four public pairs (recorded sha256 of main, test
+  `ciifr-engine-f4-row-order.test.mjs`); same NEW file, rows, proof and new map on the three M4 pack inputs. Transfer in
+  node, main to F4: BM2 with every stage 32.6 s to 25.5 s (-22%), EF-05 blocks out and a new block 24.9 s to 17.8 s (-29%), EF-05 free slots and new blocks 22.6 s to 16.3 s (-28%); the report alone (speed.mjs, a file against
+  itself): EF-05 2.9 s to 1.6 s, BM2 1.9 s to 1.0 s, RMS-BLOW-1 0.46 s to 0.27 s. Next (S1, CIIFR code only): fewer compares
+  per transfer.
 
 ### 12.6 Owner checks
 - The new TARGET opens in CAESAR II without errors.
@@ -1363,6 +1375,8 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.9 (17 Dec 2026, engine fix F4, speed):** the five engine delta sorts use one key per row and one cached collator; same
+  order and bytes; BM2 with every stage 32.6 s to 25.5 s (-22%), EF-05 blocks out and a new block 24.9 s to 17.8 s (-29%), EF-05 free slots and new blocks 22.6 s to 16.3 s (-28%) (§12.5, §0). Header and status.
 - **4.8 (17 Dec 2026, CAESAR II packs passed):** the Owner's CAESAR II check of the F1, M4 and M4e packs passed: every
   TARGET and NEW file opens and passes the error check, values as listed (§12.6, §0). Header and status. No code change.
 - **4.7 (17 Dec 2026, F3 closed):** touching v14 numbers closed for CIIFR without a code change (§13.8, §0): a space between
