@@ -447,7 +447,7 @@ TEXPECTED-PARTIALLLYDONE.CII too). EF-05, BM2 and RMS-BLOW-1 have none, so their
 
 ### 6.2.4 Hanger, nozzle and equipment records (measured 5 Dec 2026, M2b-4)
 Measured on the CAESAR-written files BM_CII_SOURCE (1 hanger, in XCU), and 1001-P (3 hangers, 4 equipment) and
-AML-78-SYS_007 (2 nozzles, 2 hangers, 2 equipment), both in the public 3DC benchmarks (read locally, not copied into XCU);
+78-SYS_007 (2 nozzles, 2 hangers, 2 equipment), both in the public 3DC benchmarks (read locally, not copied into XCU);
 all v11. No public file can be mapped with them (not mm, or the map refuses), and no v14 file holds any, so the report is
 tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR files.
 - **MISCEL_1 (`miscel-records.js`), rows in order, blank rows kept:** RRMAT ceil(NUMELT / 6) rows of 6; per nozzle (CONTROL
@@ -630,7 +630,7 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     3DC writer's nozzle layout differs by kind). They are written once a CAESAR record names their fields.
     (Revision 4.12) **Equipment is written by place** (`equipment-rule.js`). No CAESAR record names its 33 values (the
     1001-P Input XML has no equipment element; the 3DC converter copies EQUIPMNT lines verbatim), but every CAESAR-written
-    record in reach (1001-P 4, now a fixture; AML-78-SYS_007 2, in the 3DC benchmarks) has the same pattern: value 1 the
+    record in reach (1001-P 4, now a fixture; 78-SYS_007 2, in the 3DC benchmarks) has the same pattern: value 1 the
     node (an end of the owning element), values 2-7 numbers that look like load limits (all six non-zero in 5 of the 6
     records; 1001-P's record at node 110 holds 0, 8000, 0, 0, 0, 0), values 8-12 0/1 flags, values 13-34 zero, and no
     value after the node equal to a node number of its file. So values 2-34 are written
@@ -639,7 +639,7 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
     (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`): a TARGET record checked against TARGET's nodes, a SOURCE record against SOURCE's and
     TARGET's nodes (so every file written passes the rule again; review round 1, N1); 0 is never a node, and a 1 is exempt
     only at values 8-12, where the flags were measured (N2). So a node number is never copied unmapped or overwritten. Nozzles
-    stay compared, not written (1001-P has none; only AML-78-SYS_007 does). The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
+    stay compared, not written (1001-P has none; only 78-SYS_007 does). The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
     fixed columns do not give the values read has no spans, and nothing in it is written); each report row carries its
     TARGET span and the SOURCE number, so no label is parsed;
   - never written: bend nodes 1-3 (node numbers), the node of a vector, nozzle or equipment slot, the node numbers inside a
@@ -1372,7 +1372,10 @@ Each step follows the usual cycle:
    hangers and no nozzle. The map refuses it: its UNITS section names no unit system (lengths in mm, other factors not the
    SI (mm) set) and the engine's geometry reader needs "SI (mm)"; that rule is kept. So equipment is written by place
    under the measured rule (§7.2), tested on synthetic records on RMS-BLOW-1, with 1001-P's own records checked against
-   the rule. Nozzles need AML-78-SYS_007 in XCU (Owner question: only if AML-78 is not a client project name).
+   the rule. Nozzles need 78-SYS_007 in XCU. (17 Dec 2026) The Owner had it saved with the client prefix removed from its name:
+   `fixtures/ciifr-property-transfer/78-SYS_007.cii`, the header's user name blanked, every other byte as the source
+   (`SOURCES.md`, test `ciifr-fixture-78-sys007.test.mjs`); its Input XML is not copied (it names the client), only CAESAR
+   II's field names of its two API 650 nozzles are recorded. The map refuses this file too (`CII_SIGNED_VECTOR_CYCLE_CONFLICT`).
    Known limit (review round 1 of PR #353): in a model whose node numbers reach the thousands, a whole-number limit such as
    8000 may equal a node number, and that record is then refused (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`), listed, not written.
    It fails safe; naming the values from CAESAR II (the pack `caesar-pack-eq` asks the Owner) would let the rule check only

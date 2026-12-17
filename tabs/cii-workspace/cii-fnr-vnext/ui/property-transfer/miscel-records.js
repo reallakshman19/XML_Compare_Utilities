@@ -1,7 +1,7 @@
 /* CIIFR Compare & Transfer, step M2b-4: exact reader of the nozzle and hanger records in section MISCEL_1.
  * Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.7, §6.2 row 10, §6.2.4. Read only.
  *
- * Layout (measured on the CAESAR-written files BM_CII_SOURCE (1 hanger), 1001-P (3 hangers) and AML-78-SYS_007 (2 nozzles,
+ * Layout (measured on the CAESAR-written files BM_CII_SOURCE (1 hanger), 1001-P (3 hangers) and 78-SYS_007 (2 nozzles,
  * 2 hangers), all v11; the 3DC writer cii2019_hanger_miscel_control.py writes and reads the hanger block the same way, and
  * the engine's hanger custody (cii-workspace-hanger.js, layout CAESAR_SYNCHRONIZER_IHGRNODE_FIRST) starts IHGRNODE at the
  * same row). MISCEL_1 rows, in order (blank rows kept, so a blank TAG or GUID row keeps its place):
