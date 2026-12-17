@@ -2,6 +2,8 @@ import { decodeCiiNumericRow } from '../../parser/fixed-field.js';
 import { CII_WORKSPACE_SCHEMAS, deepFreeze, stableId } from './cii-workspace-contracts.js';
 import { ciiIdentityBound } from './cii-workspace-engineering-delta.js';
 import { pairCiiRestraintRecords } from './cii-workspace-restraint-pairing.js';
+// F4: the row order of the deltas (numeric collation, as localeCompare(…, undefined, { numeric: true })), made once.
+const ROW_ORDER = new Intl.Collator(undefined, { numeric: true });
 
 const SLOTS = 6;
 const ROWS_PER_SLOT = 4;
@@ -191,7 +193,9 @@ export function augmentCiiEngineeringDeltasWithRestraintSlots(deltaSet, sourceDo
         : blockedPlan('UNSUPPORTED', ['RESTRAINT_SLOT_MUTATION_EXACTLY_ONE_CARDINALITY_STEP_REQUIRED'], { sourceCount: sourceRecords.length, targetCount: targetRecords.length });
     rows.push(slotDelta(row, plan));
   }
-  rows.sort((a, b) => `${a.sourceIdentity}|${a.category}|${a.property}`.localeCompare(`${b.sourceIdentity}|${b.category}|${b.property}`, undefined, { numeric: true }));
+  // F4: one key per row and one collator (the same order as localeCompare with these options; the sort is stable).
+  const rowKey = new Map(rows.map((row) => [row, `${row.sourceIdentity}|${row.category}|${row.property}`]));
+  rows.sort((a, b) => ROW_ORDER.compare(rowKey.get(a), rowKey.get(b)));
   const changedRows = rows.filter((row) => row.changed); const counts = {};
   for (const row of changedRows) counts[row.category] = (counts[row.category] || 0) + 1;
   return deepFreeze({ ...deltaSet, rows: Object.freeze(rows), changedRows: Object.freeze(changedRows), summary: Object.freeze({

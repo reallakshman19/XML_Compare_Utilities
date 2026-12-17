@@ -1,5 +1,7 @@
 import { CII_WORKSPACE_SCHEMAS, deepFreeze, stableId } from './cii-workspace-contracts.js';
 import { ciiIdentityBound } from './cii-workspace-engineering-delta.js';
+// F4: the row order of the deltas (numeric collation, as localeCompare(…, undefined, { numeric: true })), made once.
+const ROW_ORDER = new Intl.Collator(undefined, { numeric: true });
 
 const AUTHORITY = 'CII_V11_SIF_TEE_ITEM3_ITEM4_EXACT_PHYSICAL_CUSTODY';
 const FIELD_ROWS = Object.freeze([
@@ -110,7 +112,9 @@ export function augmentCiiEngineeringDeltasWithWriter1CSifFields(base, sourceDoc
   if (!extra.length) return base;
   const existing = new Set((base.rows || []).map((row) => row.deltaId));
   const rows = [...(base.rows || []), ...extra.filter((row) => !existing.has(row.deltaId))];
-  rows.sort((a, b) => `${a.sourceIdentity}|${a.category}|${a.property}`.localeCompare(`${b.sourceIdentity}|${b.category}|${b.property}`, undefined, { numeric: true }));
+  // F4: one key per row and one collator (the same order as localeCompare with these options; the sort is stable).
+  const rowKey = new Map(rows.map((row) => [row, `${row.sourceIdentity}|${row.category}|${row.property}`]));
+  rows.sort((a, b) => ROW_ORDER.compare(rowKey.get(a), rowKey.get(b)));
   const changedRows = rows.filter((row) => row.changed);
   return deepFreeze({
     ...base, rows: Object.freeze(rows), changedRows: Object.freeze(changedRows),
