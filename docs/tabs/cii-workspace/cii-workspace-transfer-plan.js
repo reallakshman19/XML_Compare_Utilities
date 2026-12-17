@@ -4,21 +4,29 @@ import { classifyCiiTransferDelta, ciiTransferPolicySummary } from './cii-worksp
 
 function edgeMap(graph) { return new Map((graph?.edges || []).map((edge) => [edge.elementId, edge])); }
 function nodeMap(graph) { return new Map((graph?.nodes || []).map((node) => [String(node.id), node])); }
-function reviewAuthority(review, correspondenceId) {
+// F5: the review's id sets are made once per call of an operation builder (they were made again for every row).
+function reviewAuthorityFor(review) {
   const rejected = new Set(review?.rejectedCorrespondenceIds || []);
-  if (rejected.has(correspondenceId)) return null;
-  if (new Set(review?.lockedCorrespondenceIds || []).has(correspondenceId)) return 'LOCKED';
-  return new Set(review?.reviewedCorrespondenceIds || []).has(correspondenceId) ? 'REVIEWED' : null;
+  const locked = new Set(review?.lockedCorrespondenceIds || []);
+  const reviewed = new Set(review?.reviewedCorrespondenceIds || []);
+  return (correspondenceId) => {
+    if (rejected.has(correspondenceId)) return null;
+    if (locked.has(correspondenceId)) return 'LOCKED';
+    return reviewed.has(correspondenceId) ? 'REVIEWED' : null;
+  };
 }
 function allCorrespondenceRows(correspondence) {
   return [...(correspondence?.nodeRows || []), ...(correspondence?.elementRows || []), ...(correspondence?.componentRows || [])];
 }
 function correspondenceRowMap(correspondence) { return new Map(allCorrespondenceRows(correspondence).map((row) => [row.correspondenceId, row])); }
-function rowAuthority(row, review) {
-  if (!row) return null;
-  if (new Set(review?.rejectedCorrespondenceIds || []).has(row.correspondenceId)) return null;
-  if (row.status === 'LOCKED') return 'LOCKED';
-  return reviewAuthority(review, row.correspondenceId);
+function rowAuthorityFor(review) {
+  const rejected = new Set(review?.rejectedCorrespondenceIds || []), authorityOf = reviewAuthorityFor(review);
+  return (row) => {
+    if (!row) return null;
+    if (rejected.has(row.correspondenceId)) return null;
+    if (row.status === 'LOCKED') return 'LOCKED';
+    return authorityOf(row.correspondenceId);
+  };
 }
 function blocked(blockers) { return blockers.length ? 'BLOCKED' : 'PREVIEW_READY'; }
 
@@ -35,9 +43,10 @@ function operationBase(property, custody, row, source, target, before, proposed,
 
 function nodeNameOperations(sourceGraph, targetGraph, correspondence, review) {
   const sourceNodes = nodeMap(sourceGraph); const targetNodes = nodeMap(targetGraph); const operations = [];
+  const authorityOf = reviewAuthorityFor(review);
   for (const row of correspondence?.nodeRows || []) {
     if (row.kind !== 'NODE' || !row.sourceNodeId || !row.targetNodeId) continue;
-    const inherentLock = row.status === 'LOCKED'; const reviewedAuthority = reviewAuthority(review, row.correspondenceId);
+    const inherentLock = row.status === 'LOCKED'; const reviewedAuthority = authorityOf(row.correspondenceId);
     if (!inherentLock && !reviewedAuthority) continue;
     if (['CONFLICT', 'UNRESOLVED', 'INSERTED', 'DELETED'].includes(row.status)) continue;
     const source = sourceNodes.get(String(row.sourceNodeId)); const target = targetNodes.get(String(row.targetNodeId));
@@ -65,8 +74,9 @@ function sizeBlockers(sourceEdges, targetEdges, toleranceMm) {
 }
 function operatingOperations(sourceGraph, targetGraph, correspondence, review, options) {
   const sourceEdges = edgeMap(sourceGraph); const targetEdges = edgeMap(targetGraph); const operations = [];
+  const authorityOf = reviewAuthorityFor(review);
   for (const row of correspondence?.elementRows || []) {
-    const authority = reviewAuthority(review, row.correspondenceId); if (!authority) continue;
+    const authority = authorityOf(row.correspondenceId); if (!authority) continue;
     const sourceIds = row.sourceElementIds || (row.sourceElementId ? [row.sourceElementId] : []); const targetIds = row.targetElementIds || [];
     const sources = sourceIds.map((id) => sourceEdges.get(id)).filter(Boolean); const targets = targetIds.map((id) => targetEdges.get(id)).filter(Boolean);
     const baseBlockers = sizeBlockers(sources, targets, Number(options.diameterToleranceMm || 2));
@@ -85,8 +95,9 @@ function operatingOperations(sourceGraph, targetGraph, correspondence, review, o
 }
 function rigidWeightOperations(sourceGraph, targetGraph, correspondence, review, options) {
   const sourceEdges = edgeMap(sourceGraph); const targetEdges = edgeMap(targetGraph); const operations = [];
+  const authorityOf = reviewAuthorityFor(review);
   for (const row of correspondence?.componentRows || []) {
-    const authority = reviewAuthority(review, row.correspondenceId);
+    const authority = authorityOf(row.correspondenceId);
     if (row.kind !== 'COMPONENT' || row.componentKind !== 'RIGID' || !authority) continue;
     const sourceId = row.sourceElementId; const targetId = row.targetElementIds?.[0];
     const source = sourceEdges.get(sourceId); const target = targetEdges.get(targetId); if (!source || !target) continue;
@@ -126,9 +137,9 @@ function deltaOperation(delta, row, authorityStatus, classification) {
   });
 }
 function engineeringDeltaOperations(engineeringDeltas, correspondence, review, options) {
-  const rows = correspondenceRowMap(correspondence); const operations = [];
+  const rows = correspondenceRowMap(correspondence); const operations = []; const authorityOfRow = rowAuthorityFor(review);
   for (const delta of engineeringDeltas?.rows || []) {
-    const row = rows.get(delta.correspondenceId); const authority = rowAuthority(row, review);
+    const row = rows.get(delta.correspondenceId); const authority = authorityOfRow(row);
     if (!row || !authority) continue;
     if (['CONFLICT', 'UNRESOLVED', 'INSERTED', 'DELETED'].includes(row.status)) continue;
     if (!delta.changed && options.includeUnchangedPreview !== true && delta.category !== 'WEIGHT_RIGID') continue;
@@ -184,3 +195,5 @@ export function createCiiTransferPreview(sourceDocument, targetDocument, sourceG
       blockedCount: policySummary.blockedCount, protectedCount: policySummary.protectedCount, byAction: policySummary.byAction }),
   });
 }
+// F5: for tests (the authority lookups against the rules they replace).
+export const _test = Object.freeze({ reviewAuthorityFor, rowAuthorityFor });

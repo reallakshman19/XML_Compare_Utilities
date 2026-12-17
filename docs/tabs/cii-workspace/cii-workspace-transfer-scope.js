@@ -11,12 +11,16 @@ import { ciiWorkspaceArtifactBundle } from './cii-workspace-export.js';
 function text(value) { return String(value ?? '').trim(); }
 function operationId(operation) { return text(operation?.operationId); }
 function isMutable(operation) { return operation?.action !== 'KEEP'; }
+// F5: the operation order (numeric collation, as localeCompare(…, undefined, { numeric: true })), made once.
+const OPERATION_ORDER = new Intl.Collator(undefined, { numeric: true });
 function uniqueOperations(plan) {
   const rows = new Map();
   for (const operation of [...(plan?.operations || []), ...(plan?.excludedOperations || [])]) {
     const id = operationId(operation); if (id && !rows.has(id)) rows.set(id, operation);
   }
-  return [...rows.values()].sort((a, b) => operationId(a).localeCompare(operationId(b), undefined, { numeric: true }));
+  // F5: one key per operation and one collator (the same order; the sort is stable).
+  const key = new Map([...rows.values()].map((operation) => [operation, operationId(operation)]));
+  return [...rows.values()].sort((a, b) => OPERATION_ORDER.compare(key.get(a), key.get(b)));
 }
 export function ciiTransferScopeCandidateOperations(plan) { return deepFreeze(uniqueOperations(plan)); }
 function mutableCandidateIds(plan) { return uniqueOperations(plan).filter(isMutable).map(operationId).sort(); }
