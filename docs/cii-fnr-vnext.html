@@ -148,7 +148,7 @@
 </div>
 <div data-ct>
 <h3>Transfer · write the picked SOURCE values into a new TARGET copy</h3>
-<p class="hint"><b>Values:</b> fields TARGET already has get SOURCE's value: process, pipe wall, restraint values, rigid weight, node names, SIF values, and the number fields of TARGET's bends, reducers, flanges, allowables, displacements, forces and hangers (nozzles and equipment are compared, not written yet). <b>Structure:</b> a restraint only SOURCE has is added, into a free slot of the node's restraint block or into a new block after the last one; a rigid only SOURCE has is added as a new rigid row after the last one, with SOURCE's weight and type (TARGET must already have at least one rigid row, whose layout the new row copies); restraints and rigids only TARGET has are removed only with the box below. <b>Split elements:</b> an element TARGET split into pieces gets the element-wide values (process, wall) on every piece you tick; its OD and end data are not written. SOURCE and TARGET are never changed: the result is a new file, proved automatically after writing.</p>
+<p class="hint"><b>Values:</b> fields TARGET already has get SOURCE's value: process, pipe wall, restraint values, rigid weight, node names, SIF values, and the number fields of TARGET's bends, reducers, flanges, allowables, displacements, forces, hangers and equipment (equipment values by their place in the record; nozzles are compared, not written yet). <b>Structure:</b> a restraint only SOURCE has is added, into a free slot of the node's restraint block or into a new block after the last one; a rigid only SOURCE has is added as a new rigid row after the last one, with SOURCE's weight and type (TARGET must already have at least one rigid row, whose layout the new row copies); restraints and rigids only TARGET has are removed only with the box below. <b>Split elements:</b> an element TARGET split into pieces gets the element-wide values (process, wall) on every piece you tick; its OD and end data are not written. SOURCE and TARGET are never changed: the result is a new file, proved automatically after writing.</p>
 <fieldset class="ct-families"><legend>Families</legend>
 <label><input type="checkbox" data-ct-family value="Process" checked> Process (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Pipe size and wall" checked> Pipe size and wall (<span data-ct-n>0</span>)</label>
@@ -165,6 +165,7 @@
 <label><input type="checkbox" data-ct-family value="Displacements"> Displacements (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Forces"> Forces (<span data-ct-n>0</span>)</label>
 <label><input type="checkbox" data-ct-family value="Hangers"> Hangers (<span data-ct-n>0</span>)</label>
+<label><input type="checkbox" data-ct-family value="Equipment"> Equipment (<span data-ct-n>0</span>)</label>
 </fieldset>
 <div class="cm-toolbar">
 <label><input type="checkbox" data-ct-names> overwrite TARGET node names that are not blank</label>

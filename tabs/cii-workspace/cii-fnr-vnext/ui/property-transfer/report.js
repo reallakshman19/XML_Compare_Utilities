@@ -30,6 +30,7 @@ import { compareAuxFamily } from './aux-compare.js';
 import { compareNodeVectors, compareNodeRecords, LABEL, NODE_VALUES } from './vector-compare.js';
 import { planRecordField, RECORD_FAMILIES } from './record-writer.js';
 import { readMiscelRecords } from './miscel-records.js';
+import { nodeLikeEquipmentNodes } from './equipment-rule.js';
 export { CSV_COLUMNS, latin1Text, elementRecordLines, reportCsvText, reportJsonText } from './report-text.js';
 
 export const COMPARE_REPORT_SCHEMA = 'CIIFR.CompareReport.v1';
@@ -513,8 +514,14 @@ function reportFromContext(context, options) {
   const nodePairs = nodeCorrespondence(map);
   const nodeStatus = (sourceNode) => nodeMapStatus(nodeRowBySource.get(String(sourceNode)));
   for (const [kind, family] of VECTOR_FAMILIES) {
-    const result = compareNodeVectors(kind, family, nodePairs, readAuxRecords(sourceText, kind), readAuxRecords(targetText, kind), nodeStatus);
+    const sRead = readAuxRecords(sourceText, kind), tRead = readAuxRecords(targetText, kind);
+    const result = compareNodeVectors(kind, family, nodePairs, sRead, tRead, nodeStatus);
+    // Equipment write (Rev 4.12): a record holding a node-like value on either side marks all its rows; none is written.
+    // A SOURCE value is checked against both files' nodes, so the written file passes the rule again (review round 1, N1).
+    const nodeLike = kind === 'EQUIPMNT' ? [nodeLikeEquipmentNodes(sRead, new Set([...sNode.keys(), ...tNode.keys()])),
+      nodeLikeEquipmentNodes(tRead, tNode)] : null;
     for (const item of result.items) {
+      if (nodeLike && (nodeLike[0].has(String(item.sourceNode)) || nodeLike[1].has(String(item.targetNode)))) item.nodeLikeRecord = true;
       // Held and not-mapped records are named, not compared properties.
       bump(family, item.outcome, item.outcome !== OUTCOME.HELD && item.outcome !== OUTCOME.NOT_MAPPED);
       if (item.outcome !== OUTCOME.SAME) rows.push(item);

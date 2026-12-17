@@ -20,7 +20,8 @@ const SAME = 'same', CHANGED = 'changed', ONLY_SOURCE = 'only in SOURCE', ONLY_T
 // Displacement values as the 3DC writer stores them (cii2019_displmnt_sync.py: DX, DY, DZ, RX, RY, RZ). No writer confirms
 // the order of the force values, so they are labelled by position (note §6.2.3).
 const DISPLACEMENT_COMPONENTS = Object.freeze(['DX', 'DY', 'DZ', 'RX', 'RY', 'RZ']);
-// Equipment values have no writer either: labelled by place in the record ("Equipment row 1 field 2"; value i follows the node).
+// Equipment values are labelled by place in the record ("Equipment row 1 field 2"; value i follows the node); no CAESAR record
+// names them, so they are written by place (Rev 4.12, equipment-rule.js).
 function equipmentLabel(i) {
   let flat = i + 1;
   for (let r = 0; r < EQUIPMENT_SHAPE.length; r += 1) {

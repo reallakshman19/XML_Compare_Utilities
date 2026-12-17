@@ -1,6 +1,7 @@
 /* CIIFR Compare & Transfer, step M3b (concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.9, §7.2): writes SOURCE values into the
  * EXISTING number fields of the records TARGET already has (bends, reducers, flanges, allowables, displacements, forces,
- * hangers; nozzles and equipment are compared, not written: their fields are not named yet, review round 1 S1). Pure; the engine has no writer for these records, so this module patches the fields itself,
+ * hangers, and equipment by place under equipment-rule.js (Rev 4.12); nozzles are compared, not written: their fields are not
+ * named yet, review round 1 S1). Pure; the engine has no writer for these records, so this module patches the fields itself,
  * one fixed-width field at a time, and the engine stays unchanged (survey D:/t/m3b-measure/SURVEY.md).
  *
  * Rules (survey §4-§5):
@@ -23,6 +24,7 @@ import { formatCiiWriterSig6 } from '../../../cii-workspace-target-writer.js';
 import { decodeCiiNumericRow, parseFortranNumber } from '../../../../../parser/fixed-field.js';
 import { rowValueSpans } from './record-spans.js';
 import { RECORD_TRANSFER_FAMILIES } from './report-text.js';
+import { EQUIPMENT_NODE_LIKE } from './equipment-rule.js';
 
 /** The report families whose fields this module writes (listed in report-text.js, which the page loads too). */
 export const RECORD_FAMILIES = RECORD_TRANSFER_FAMILIES;
@@ -36,6 +38,7 @@ export const RECORD_NOT_WRITTEN = Object.freeze({
   NOT_EXACT: 'RECORD_VALUE_NOT_EXACT_IN_FIELD',        // the field's style cannot print the SOURCE value exactly (or would touch)
   TARGET_TOUCHING: 'RECORD_TARGET_NUMBERS_TOUCH',      // TARGET's field touches the number before it (§13.8); a space would change the read
   NOT_A_FIELD: 'STRUCTURAL_M4',                        // a record-family row that is no field (e.g. the hanger record count at a node)
+  NODE_LIKE: EQUIPMENT_NODE_LIKE,                      // an equipment record holding a node-like value: none of its fields (equipment-rule.js)
 });
 
 const latin1 = (bytes, a, b) => { let s = ''; for (let i = a; i < b; i += 1) s += String.fromCharCode(bytes[i]); return s; };
@@ -90,6 +93,8 @@ export function formatLike(before, value) {
 export function planRecordField(row, targetBytes) {
   if (row.fieldKind === 'node' || / \(offset from TO\)$/.test(row.property || '')) return { reason: RECORD_NOT_WRITTEN.NODE_FIELD };
   if (row.fieldKind === 'text') return { reason: RECORD_NOT_WRITTEN.TEXT_FIELD };
+  // Equipment (Rev 4.12): the report marks every row of a record that holds a node-like value (equipment-rule.js).
+  if (row.family === 'Equipment' && row.nodeLikeRecord) return { reason: RECORD_NOT_WRITTEN.NODE_LIKE };
   // A row with no SOURCE number is no record field (the engine's "Hanger record count at node"): records added or removed are M4.
   if (row.sourceNumber === undefined) return { reason: RECORD_NOT_WRITTEN.NOT_A_FIELD };
   const span = row.targetSpan;
