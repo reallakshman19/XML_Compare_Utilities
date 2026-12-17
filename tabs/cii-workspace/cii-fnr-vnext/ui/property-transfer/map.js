@@ -536,7 +536,10 @@ export function loadNodeMap(saved, source, target, overrides = {}) {
       else changed.push({ source: row.source, kind: 'untick', target: row.target, reason: 'CIIFR_PAIR_CHANGED' });
     }
   }
-  const map = mapCiiPair(source, target, settings, { poses, picks, unticks, createdAt: overrides.createdAt, tool: overrides.tool });
+  // (S1) With no pick and no untick carried, the second call is the first one again (same inputs, nothing random; only
+  // createdAt, when the caller gives none, would be a moment later): reuse it.
+  const map = picks.size || unticks.length
+    ? mapCiiPair(source, target, settings, { poses, picks, unticks, createdAt: overrides.createdAt, tool: overrides.tool }) : base;
   const settingsChanged = ['samePlaceMm', 'movedMm', 'clearGapMm'].some((k) => map.settings[k] !== Number(savedSettings[k]))
     || JSON.stringify(poses.map((p) => p.anchors)) !== JSON.stringify((savedPoses || []).map((p) => p.anchors));
   return { map, changed, settingsChanged };
