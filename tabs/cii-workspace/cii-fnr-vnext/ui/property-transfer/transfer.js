@@ -59,7 +59,7 @@ export const TRANSFER_RESULT_SCHEMA = 'CIIFR.TransferResult.v1';
 export const NOT_TRANSFERRED = Object.freeze({
   UNTICKED: 'UNTICKED',
   RESTRAINT_GROUP_UNTICKED: 'RESTRAINT_GROUP_UNTICKED',     // a restraint record pair is written whole or not at all
-  NO_WRITER_FAMILY: 'NO_WRITER_FAMILY',                     // a family no writer covers (after M3b: nozzles, equipment)
+  NO_WRITER_FAMILY: 'NO_WRITER_FAMILY',                     // a family no writer covers (after Rev 4.12: nozzles)
   GEOMETRY_NEVER_WRITTEN: 'GEOMETRY_NEVER_WRITTEN',         // node numbers, coordinates and deltas are never written (§7.2)
   ONLY_IN_TARGET_M4: 'ONLY_IN_TARGET_M4',                   // removing what is only in TARGET is M4 (§7.1); restraints: M4a
   REMOVAL_NOT_CHOSEN: 'REMOVAL_NOT_CHOSEN',                 // M4a: a restraint only TARGET has, and "remove" was not chosen

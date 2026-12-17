@@ -1,6 +1,6 @@
 # CIIFR VNext: Map, Compare and Transfer between two CII files
 
-**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.11** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026, the Owner's CAESAR II check of the F1, M4 and M4e packs passed on 17 Dec 2026, the engine's delta row order with one cached collator (engine fix F4, transfer speed) on 17 Dec 2026, one map per stage reload (S1, transfer speed) on 17 Dec 2026, three engine hot spots with the same results (engine fix F5, transfer speed) on 17 Dec 2026
+**Document ID:** CIIFR-PROPERTY-MAP-CN-01 · **Revision 4.12** (draft) · 2 Dec 2026, review round 1 on 3 Dec 2026, rule (c) with M1 on 3 Dec 2026, report with M2 on 3 Dec 2026, M2 review round 1 on 4 Dec 2026, bends with M2b-1 on 4 Dec 2026, M2b-1 review round 1 on 5 Dec 2026, reducers, flanges and allowables with M2b-2 on 5 Dec 2026, M2b-2 review round 1 on 5 Dec 2026, displacements and forces with M2b-3 on 5 Dec 2026, hangers, nozzles and equipment with M2b-4 on 6 Dec 2026, transfer into existing fields with M3a on 6 Dec 2026, M3a review round 1 on 6 Dec 2026, transfer into existing record fields with M3b on 6 Dec 2026, M3b review round 1 on 6 Dec 2026, restraints added and removed in existing blocks with M4a on 6 Dec 2026, M4a review round 1 on 7 Dec 2026, new restraint blocks with M4c (engine change E2) on 7 Dec 2026, restraint blocks taken out with M4b (no engine change) on 7 Dec 2026, M4b review round 1 on 7 Dec 2026, M4b review round 2 on 8 Dec 2026, rigids added and removed with M4d (engine change E3) on 8 Dec 2026, M4d review round 1 on 8 Dec 2026, split elements with M4e on 11 Dec 2026, M4 closed with U3 on 15 Dec 2026, the writers' exact number print (engine fix F1) on 16 Dec 2026, F1 review round 1 on 16 Dec 2026, the engine's restraint clear in the record's own block (engine fix F2) on 16 Dec 2026, touching numbers closed for CIIFR without a code change (F3) on 17 Dec 2026, the Owner's CAESAR II check of the F1, M4 and M4e packs passed on 17 Dec 2026, the engine's delta row order with one cached collator (engine fix F4, transfer speed) on 17 Dec 2026, one map per stage reload (S1, transfer speed) on 17 Dec 2026, three engine hot spots with the same results (engine fix F5, transfer speed) on 17 Dec 2026, equipment values written by place into the record TARGET already has, a record holding a node-like value not written (equipment write) on 17 Dec 2026
 **Supersedes:** Revision 1.0 of 28 Oct 2026 (`docs/ciifr/property-transfer/CONCEPT_NOTE_v1.0.md`) wherever the two differ
 **Status:** core specification. M0 (measurement), M1 (the map, U0) and M2 (the report, U1) are done; M2b-1 (bends, N4, N6) is done; M2b-2 (reducers, flanges, allowables) is done; M2b-3 (displacements, forces) is done; M2b-4 (hangers, nozzles, equipment) is done; M3a (transfer into existing fields with the automatic proof, U2) is done; M3b (transfer into the number fields of existing records) is done; M4a (restraints added into, or removed from, the existing restraint blocks of TARGET) is done; M4c (a restraint added where TARGET has no restraint block: the engine appends a new block, engine change E2) is built (Revision 4.0); M4b (a removal that empties its restraint block takes the block out, with the engine's existing Writer 2 delete as it is) is built (Revision 4.1); M4d (a rigid added or removed: engine change E3, a new Writer 2 rule) is built (Revision 4.2), on
 synthetic pairs (no public pair has a rigid added or removed); M4e (an element TARGET split into pieces: element-wide
@@ -10,7 +10,9 @@ and live, and U3 shows every structural change of a transfer before and after Wr
 merged and live (Revisions 4.5, 4.6); F3 is closed without a code change (Revision 4.7, §13.8). The Owner's CAESAR II
 check of the F1, M4 and M4e packs passed (Revision 4.8, §12.6). Engine fix F4 makes a compare about 45% and a transfer about
 25% faster, with the same bytes (Revision 4.9, §12.5); S1 takes about another 10% off a transfer (Revision 4.10, §12.5); with S1 and engine fix
-F5 together, a transfer takes 19-35% less time than on main with F4 (Revision 4.11, §12.5).
+F5 together, a transfer takes 19-35% less time than on main with F4 (Revision 4.11, §12.5). Equipment is written by its place
+in the record, with the public 3DC benchmark 1001-P in XCU as a fixture (Revision 4.12, §7.2, §13.9); nozzles are compared,
+not written.
 **Repository home:** XCU `docs/ciifr/property-transfer/CONCEPT_NOTE_v2.0.md`
 
 ---
@@ -19,6 +21,7 @@ F5 together, a transfer takes 19-35% less time than on main with F4 (Revision 4.
 
 | Date | Owner's words | What it fixes in this spec |
 |---|---|---|
+| 17 Dec | "Push and build" (to: "Shall I push the 1001-P copy, open its pull request, and start building the equipment write?"); before it "Yes, copy 1001-P" | §7.2, §7.5, §13.9: 1001-P (CII and Input XML) is a byte-exact fixture; equipment values 2-34 are written by place into TARGET's existing record; the node, pointer and CONTROL count never; a record holding a node-like value is not written (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`). |
 | 17 Dec | "ok proceed with F5" (to: "Shall I build F5 (the three engine speed fixes) once S1's checks pass?") | §12.5: `cii-workspace-transfer-plan.js` makes the review's id sets once per operation builder; `-transfer-scope.js` orders the operations with one key each and a cached collator; `-method-c-candidates.js` finds the nearest TARGET node in one pass under the same rank (and their served copies); the same results. |
 | 17 Dec | "ok proceed with S1" (to: "Shall I start S1 now?") | §12.5: S1 in CIIFR code only: `loadNodeMap` maps once when no pick or untick is carried; the block-delete rounds stay (the engine's unique-pointer rule decides them); the rest of the time is in the engine (F5, on the Owner's word). |
 | 17 Dec | "ok proceed" (to: "push the note commit as a draft PR and build F4 (the engine sort fix) now?") | §12.5: the five engine delta sorts (`cii-workspace-engineering-delta.js`, `-writer1b-deltas.js`, `-restraint-transfer.js`, `-restraint-slot-transfer.js`, `-writer1c-sif-deltas.js`, and their served copies) build one key per row and compare with a cached `Intl.Collator(undefined, { numeric: true })` (one per file); the order, the report and every written byte stay the same. |
@@ -624,7 +627,16 @@ tested with synthetic records on RMS-BLOW-1 and the readers against the CAESAR f
   - the number fields of the records TARGET already has: Bends, Reducers, Flanges, Allowables, Displacements, Forces,
     Hangers. (Review round 1) Nozzles and Equipment are compared, not written: no CAESAR record in XCU names their fields,
     so which of them are node numbers or codes is not known (the nozzle record holds the vessel node and a type code; the
-    3DC writer's nozzle layout differs by kind). They are written once a CAESAR record names their fields. The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
+    3DC writer's nozzle layout differs by kind). They are written once a CAESAR record names their fields.
+    (Revision 4.12) **Equipment is written by place** (`equipment-rule.js`). No CAESAR record names its 33 values (the
+    1001-P Input XML has no equipment element; the 3DC converter copies EQUIPMNT lines verbatim), but every CAESAR-written
+    record in reach (1001-P 4, now a fixture; AML-78-SYS_007 2, in the 3DC benchmarks) has the same pattern: value 1 the
+    node (an end of the owning element), values 2-7 six non-zero numbers (they look like load limits), values 8-12 0/1
+    flags, values 13-34 zero, and no value after the node equal to a node number of its file. So values 2-34 are written
+    as values, labelled "Equipment row r field f", into the record TARGET already has at the mapped node; a record that
+    holds, after its node, a whole number above 1 that is a node of its own file (SOURCE or TARGET side) has none of its
+    fields written (`EQUIPMENT_VALUE_LOOKS_LIKE_NODE`), so a node number is never copied unmapped or overwritten. Nozzles
+    stay compared, not written (1001-P has none; only AML-78-SYS_007 does). The record readers give each value its byte span (fixed columns 15, 13, 13, …; a row whose
     fixed columns do not give the values read has no spans, and nothing in it is written); each report row carries its
     TARGET span and the SOURCE number, so no label is parsed;
   - never written: bend nodes 1-3 (node numbers), the node of a vector, nozzle or equipment slot, the node numbers inside a
@@ -858,7 +870,8 @@ download; its audit is, to see why. When nothing can be written, no row says it 
   `OWNER_REVERSED_NOT_TICKED`, `NO_TRANSFER_OPERATION`, or the engine's own blocker codes. The screen shows them in words.
 - (Revision 2.9, M3b) Record fields: `RECORD_NODE_FIELD_NEVER_WRITTEN`, `RECORD_TEXT_FIELD_NOT_WRITTEN`,
   `RECORD_FIELD_NOT_FIXED_WIDTH`, `RECORD_VALUE_NOT_EXACT_IN_FIELD`, `RECORD_TARGET_NUMBERS_TOUCH` (review round 1);
-  nozzles and equipment `NO_WRITER_FAMILY`. A write that cannot be done safely is refused whole:
+  nozzles `NO_WRITER_FAMILY` (equipment too before Revision 4.12); (Revision 4.12) an equipment record holding a node-like
+  value: `EQUIPMENT_VALUE_LOOKS_LIKE_NODE`, every field of it. A write that cannot be done safely is refused whole:
   `CIIFR_M3B_STALE_TARGET_HASH` (records only; the engine's own check otherwise), `CIIFR_M3B_TARGET_FIELD_CHANGED`,
   `CIIFR_M3B_FIELDS_OVERLAP`, `CIIFR_M3B_ROW_NOT_REREADABLE`.
 - (Revision 3.0, M4a) `REMOVAL_NOT_CHOSEN` (a restraint only TARGET has, and the remove box is off), and the engine's
@@ -1351,6 +1364,12 @@ Each step follows the usual cycle:
    M3b compares them and does not write them (review round 1); they can be written once a CAESAR record names which fields
    are node numbers or codes, for example the 3DC benchmarks with such records, if they may be copied into XCU (Owner
    question).
+   (Revision 4.12) The Owner said "Yes, copy 1001-P": `fixtures/ciifr-property-transfer/1001-P.cii` and `1001-P.input.xml`,
+   byte-equal to 3DC main a4de4d87 (`SOURCES.md`, test `ciifr-fixture-1001p.test.mjs`). 1001-P has 4 equipment records, 3
+   hangers and no nozzle. The map refuses it: its UNITS section names no unit system (lengths in mm, other factors not the
+   SI (mm) set) and the engine's geometry reader needs "SI (mm)"; that rule is kept. So equipment is written by place
+   under the measured rule (§7.2), tested on synthetic records on RMS-BLOW-1, with 1001-P's own records checked against
+   the rule. Nozzles need AML-78-SYS_007 in XCU (Owner question: only if AML-78 is not a client project name).
 10. (Revision 3.0) **A cleared restraint slot stays in its block.** M4a removes a restraint by writing the empty-slot
     values over it (the engine's qualified template); the block, its pointer and the CONTROL count stay. A block whose
     every slot is then empty is still pointed to. Whether CAESAR II reads such a block as "no restraint" is the Owner's
@@ -1401,6 +1420,9 @@ Each step follows the usual cycle:
 ---
 
 ## 14. Change log
+- **4.12 (17 Dec 2026, equipment write):** 1001-P in XCU as a fixture; equipment values 2-34 written by place into
+  TARGET's existing record, the node, pointer and count never; `EQUIPMENT_VALUE_LOOKS_LIKE_NODE` (§7.2, §7.5, §13.9, §0).
+  Header and status.
 - **4.11 (17 Dec 2026, engine fix F5, speed; review round 1 (PR #351): approved with nits, wording fixed):** review id sets once per builder, the scope order with a cached collator, the
   nearest node in one pass; same results; with S1: BM2 with every stage 24.4 s to 16.0 s (-35%), EF-05 blocks out 17.1 s to 13.9 s (-19%), EF-05 free slots 16.1 s to 10.9 s (-32%) (§12.5, §0). Header and status.
 - **4.10 (17 Dec 2026, S1, speed; review round 1 (PR #350): approved with nits, wording and test fixed):** `loadNodeMap` maps once when no pick or untick is carried (transfer -7 to -13%, same bytes); the

@@ -13,12 +13,12 @@ export function latin1Text(bytes) {
 
 /** M3a (note 7.1, 7.2): the families the transfer can write, and the rows the screen offers a tick for. The engine still
  * decides each ticked row when writing; a row it refuses is listed with its code (transfer.js).
- * M3b (note 7.2, Rev 2.9): the record families, written field by field by record-writer.js (no engine writer). Nozzles and
- * equipment are compared, not written: no CAESAR record in XCU names their fields, so which of them are node numbers or codes
- * is not known (review round 1, S1). */
+ * M3b (note 7.2, Rev 2.9): the record families, written field by field by record-writer.js (no engine writer). Nozzles are
+ * compared, not written: no CAESAR record in XCU names their fields, so which of them are node numbers or codes is not known
+ * (review round 1, S1). Equipment (Rev 4.12): written by place, under the measured rule of equipment-rule.js. */
 export const ENGINE_TRANSFER_FAMILIES = Object.freeze(['Process', 'Pipe size and wall', 'Restraints', 'Rigids', 'Node names', 'SIF & tees']);
 export const RECORD_TRANSFER_FAMILIES = Object.freeze(['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces',
-  'Hangers']);
+  'Hangers', 'Equipment']);
 export const TRANSFER_FAMILIES = Object.freeze([...ENGINE_TRANSFER_FAMILIES, ...RECORD_TRANSFER_FAMILIES]);
 
 /** M4a (note 7.2, Rev 3.0): a restraint TARGET lacks (presence only in SOURCE) is added; one only TARGET has (presence only in

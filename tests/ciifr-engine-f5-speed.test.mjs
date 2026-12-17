@@ -74,7 +74,9 @@ test('same transfers as before F5 (rows, NEW file, proof, audit, new map): EF-05
   for (const [i, [s, t]] of pairs.entries()) {
     const map = mapCiiPair(doc(s, 'SOURCE'), doc(t, 'TARGET'), {}, { createdAt: 'T' });
     const r = await runTransfer({ map, source: { bytes: bytes(s), name: 'S.cii' }, target: { bytes: bytes(t), name: 'T.cii' } },
-      { families: [...TRANSFER_FAMILIES], removeTargetOnly: true }, { createdAt: 'T' });
+      // The families as at F5: Equipment became a transfer family in note Rev 4.12; the audit lists the families picked, and
+      // these pairs hold no equipment record, so the vectors recorded before F5 stay the reference.
+      { families: TRANSFER_FAMILIES.filter((f) => f !== 'Equipment'), removeTargetOnly: true }, { createdAt: 'T' });
     assert.equal(r.written, true, TRANSFERS[i][0]);
     assert.equal(String(r.sha256).slice(0, 16), TRANSFERS[i][1], TRANSFERS[i][0]);
     assert.equal(sha(JSON.stringify({ rows: r.rows, sha256: r.sha256, proof: r.proof, audit: r.audit, map: r.newMapJson, blockers: r.blockers })),

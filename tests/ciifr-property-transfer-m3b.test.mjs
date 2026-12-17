@@ -1,5 +1,6 @@
 // CIIFR Compare & Transfer M3b: transfer into the existing number fields of the records TARGET already has (bends, reducers,
-// flanges, allowables, displacements, forces, hangers; nozzles and equipment compared, not written), with the M3a proof.
+// flanges, allowables, displacements, forces, hangers; equipment by place since Rev 4.12; nozzles compared, not written), with
+// the M3a proof.
 // Concept note CIIFR-PROPERTY-MAP-CN-01 Rev 2.9, §7.2 (M3b), §7.4, §7.5. The expected values come from the edits (each names its
 // record, field and value on its own); the written bytes are checked against SOURCE and TARGET outside the transfer code.
 import { test } from 'node:test';
@@ -164,13 +165,14 @@ const withRecords = (t, { nozzles = [], hangers = [], equip = [] }) => makeSynth
 
 const state = (result, family, property) => { const r = result.rows.find((x) => x.family === family && x.property === property); return r && [r.state, r.reason]; };
 
-test('hanger fields go back to SOURCE (synthetic v11): integers stay integers; node, text, nozzle and equipment fields are not written', async () => {
+test('hanger and equipment fields go back to SOURCE (synthetic v11): integers stay integers; node, text and nozzle fields are not written', async () => {
   const S = withRecords(RMS, { nozzles: [nozzle(E1.to, 1)], hangers: [hanger(E2.to, 0)], equip: [[E1.number, equipment(E1.to, 5)]] });
   const T = withRecords(RMS, { nozzles: [nozzle(E1.to, 7)], equip: [[E1.number, equipment(E1.to, 9)]],
     hangers: [{ ...hanger(E2.to, 40), tag: 'X', short: 0, free: [Number(E1.to), 0, 2, 0], cn: Number(E1.from) }] });
   assert.equal(readMiscelRecords(T).state, 'READ');
   const { result, tb } = await transfer(S, T);
-  assert.deepEqual(written(result).sort(), [['Hangers', 'Hanger IHGRFREE 3'], ['Hangers', 'Hanger IHGRSHORT'], ['Hangers', 'Hanger stiffness']]);
+  assert.deepEqual(written(result).sort(), [['Equipment', 'Equipment row 1 field 6'], ['Hangers', 'Hanger IHGRFREE 3'], ['Hangers', 'Hanger IHGRSHORT'],
+    ['Hangers', 'Hanger stiffness']]);
   // The I13 fields get whole numbers, right-aligned (review round 1, S2), never "1.00000".
   const after = new Map(result.audit.changes.map((c) => [c.field, c.after]));
   assert.match(after.get('Hanger IHGRSHORT'), /^ +1$/);
@@ -179,9 +181,10 @@ test('hanger fields go back to SOURCE (synthetic v11): integers stay integers; n
   assert.deepEqual(state(result, 'Hangers', 'Hanger IHGRFREE 1'), ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD]);
   assert.deepEqual(state(result, 'Hangers', 'Hanger IHGRCN'), ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.NODE_FIELD]);
   assert.deepEqual(state(result, 'Hangers', 'Hanger TAG'), ['NOT_TRANSFERRED', RECORD_NOT_WRITTEN.TEXT_FIELD]);
-  // Nozzles and equipment: compared, not written (their fields are not named by any CAESAR record in XCU).
+  // Nozzles: compared, not written (their fields are not named by any CAESAR record in XCU). Equipment: written by place
+  // (Rev 4.12; ciifr-property-transfer-equipment.test.mjs has its own cases).
   assert.deepEqual(state(result, 'Nozzles', 'Nozzle row 1 field 2'), ['NOT_TRANSFERRED', 'NO_WRITER_FAMILY']);
-  assert.deepEqual(state(result, 'Equipment', 'Equipment row 1 field 6'), ['NOT_TRANSFERRED', 'NO_WRITER_FAMILY']);
+  assert.deepEqual(state(result, 'Equipment', 'Equipment row 1 field 6'), ['WRITE', null]);
   assert.deepEqual(failed(result.proof), []);
   assertRecordChanges(result, tb);
 });
@@ -338,9 +341,10 @@ test('the screen offers a record row only when it names its TARGET field and the
   assert.equal(transferTickable({ ...row, property: 'Bend presence', outcome: 'only in SOURCE' }), false);
   assert.equal(transferTickable({ ...row, recordReason: RECORD_NOT_WRITTEN.NOT_EXACT }), false);   // review round 1, N2
   assert.equal(transferTickable({ ...row, family: 'Nozzles' }), false);
-  assert.equal(transferTickable({ ...row, family: 'Equipment' }), false);
+  assert.equal(transferTickable({ ...row, family: 'Equipment' }), true);    // Rev 4.12: written by place
+  assert.equal(transferTickable({ ...row, family: 'Equipment', recordReason: RECORD_NOT_WRITTEN.NODE_LIKE }), false);
   assert.deepEqual([...RECORD_FAMILIES], [...RECORD_TRANSFER_FAMILIES]);
-  assert.deepEqual([...RECORD_FAMILIES], ['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Hangers']);
+  assert.deepEqual([...RECORD_FAMILIES], ['Bends', 'Reducers', 'Flanges', 'Allowables', 'Displacements', 'Forces', 'Hangers', 'Equipment']);
   for (const code of Object.values(RECORD_NOT_WRITTEN)) assert.ok(REASON_TEXT[code], code);
   assert.equal(planRecordField({ family: 'Bends', property: 'Bend node 1 (offset from TO)', fieldKind: 'node' }, new Uint8Array(0)).reason,
     RECORD_NOT_WRITTEN.NODE_FIELD);

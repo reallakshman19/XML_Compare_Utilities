@@ -125,6 +125,8 @@ export const REASON_TEXT = Object.freeze({
     + 'not a whole number for an integer field, or it would touch the number before it)',
   RECORD_TARGET_NUMBERS_TOUCH: 'in TARGET this number touches the one before it (as CAESAR writes some v14 rows); a space would '
     + 'change how the CII Workspace reads the record (note 13.8)',
+  EQUIPMENT_VALUE_LOOKS_LIKE_NODE: 'this equipment record holds a number that is also a node number of its file, so its '
+    + 'fields are not written (equipment values are written by place only where no value looks like a node)',
 });
 // M4d: a rigid only TARGET has, not removed because the box is off, reads as a rigid.
 export const RIGID_REMOVAL_TEXT = Object.freeze({
