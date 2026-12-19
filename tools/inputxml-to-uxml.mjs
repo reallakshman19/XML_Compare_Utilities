@@ -4,7 +4,6 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {mapCaesarInputXmlToUxmlStrict} from '../uxml/UxmlInputXmlSchemaMapper.js';
 import {validateUxmlDocument} from '../uxml/UxmlValidationGate.js';
-import {readAxes} from '../uxml/axes/uxml-axes.mjs';
 
 try {
   if (process.argv.length !== 3)
@@ -13,7 +12,9 @@ try {
   const sha = createHash('sha256').update(bytes).digest('hex');
   const xml = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
   const doc = mapCaesarInputXmlToUxmlStrict(xml,{fileSha256:sha});
-  readAxes(doc); // refuses AXES_MISSING_INPUTXML: no NORTH_X/Y/Z and no one-way rest says which way is up
+  // Without header.axes no other app may trust the coordinates: refuse, and say why.
+  const unusable = doc.header.axes ? null : doc.diagnostics.find(item=>item.code.startsWith('INPUT_XML_AXES_'));
+  if (unusable) throw new Error(unusable.code+': '+unusable.message);
   const report = validateUxmlDocument(doc);
   doc.validation.gate = {
     schema:report.schema,ready:report.ready,

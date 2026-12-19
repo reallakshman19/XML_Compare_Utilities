@@ -36,6 +36,9 @@ test('header block', () => {
 test('rows and hosts', () => {
   for (const c of C.rows) assert.equal(A.rowProblem(row(c.row)) === null, c.ok, c.row);
   assert.ok(A.rowProblem({ kind: 'REST', frame: 'GLOBAL', direction: 'Z' }), 'one-way or two-way must be stated');
+  assert.ok(A.rowProblem({ ...row('REST GLOBAL Z one-way'), gap: -1 }), 'a gap below 0'); assert.equal(A.rowProblem({ ...row('REST GLOBAL Z one-way'), gap: 0, stiffness: null }), null);
+  const skewed = (vector, way) => A.rowProblem({ ...row(`RESTRAINT GLOBAL CUSTOM ${way}`), vector });
+  assert.equal(skewed({ x: 1, y: 1, z: 0 }, 'two-way'), null); assert.ok(skewed({ x: 1, y: 1, z: 0 }, 'one-way')); assert.ok(skewed({ x: 0, y: 0, z: 0 }, 'two-way'));
   assert.ok(A.rowProblem({ ...row('GUIDE PIPE LATERAL two-way'), reference: { x: 0, y: 0, z: 1 } }), 'a guide with a direction of its own');
   const sure = (id) => ({ componentId: id, confidence: 'EXPLICIT_ENGINEERING' }), doc = (hosts) => ({ header: { axes: A.axesBlock('APP', '+Z') }, supports: [{ id: 'S1', hostCandidates: hosts, restraint: { ...row('REST GLOBAL Z one-way'), additionalRestraints: [row('GUIDE PIPE LATERAL two-way')] } }] });
   assert.deepEqual(A.problems(doc([sure('P1'), { componentId: 'P2', confidence: 'TOPOLOGY_INFERRED' }])), []);

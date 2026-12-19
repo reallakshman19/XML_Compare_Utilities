@@ -49,7 +49,7 @@ import {
 import {validateUxmlDocument} from './UxmlValidationGate.js';
 import {solveCaesarInputXmlRuns,INPUTXML_HUB_FRAME,INPUTXML_SOURCE_FRAME} from './UxmlInputXmlDeltaGraph.js';
 import {scanOriginalInputXmlStructure} from './UxmlInputXmlSourceStructure.js';
-import {sourceFieldValue,inputXmlSourceAxes} from './UxmlInputXmlSourceFields.js';
+import {sourceFieldValue,inputXmlSourceAxes,INPUT_XML_AXES_CODES} from './UxmlInputXmlSourceFields.js';
 import {axesBlock,MAPS} from './axes/uxml-axes.mjs';
 
 import {
@@ -1620,9 +1620,10 @@ export const mapInputXmlSchemaToUxml = mapInputXmlToUxml;
  * any mismatch. UXML is never a reconstituted InputXML writer.
  *
  * Axes: NORTH (else the one-way rests) says which axis is up. header.axes states
- * it (contract uxml-axes/1). A file that does not say is read as Y up, as before,
- * and gets NO header.axes: edits to the original bytes still work, and every
- * reader of the contract refuses the document (AXES_MISSING_INPUTXML).
+ * it (contract uxml-axes/1). A file that does not say is read as Y up, as before.
+ * Such a file, and one whose lengths are not mm, gets NO header.axes and a named
+ * warning in diagnostics: edits to the original bytes still work, and every reader
+ * of the contract refuses the document (AXES_MISSING_INPUTXML).
  */
 export const UXML_INPUTXML_S3_RECORD_SCHEMA = 'uxml-caesar-inputxml-source-reader/v1';
 const INPUTXML_POINT_FIELDS = Object.freeze([
@@ -1704,14 +1705,14 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
     throw new Error('INPUT_XML_SOURCE_ORDINAL_AMBIGUOUS');
   if (!tags.length) throw new Error('INPUT_XML_PIPINGELEMENT_REQUIRED');
   const digest = String(fileSha256).toLowerCase();
-  const {up,stated,plantNorth}=inputXmlSourceAxes(text);
+  const {up,plantNorth,problem}=inputXmlSourceAxes(text);
   const frameTransform='('+MAPS[up]+')';
   const graph=solveCaesarInputXmlRuns(tags.map((tag,index)=>({
     index,attrs:tag.attrs||{...tag},...strictRawTagIdentity(tag,index)})),up);
   const doc = createUxmlDocument({
     header: createUxmlHeader({createdBy: 'UXML-S3/InputXML',
       notes: 'Read-only delta graph in explicit run-local coordinate frames; PATCH original source only',
-      ...(stated&&{axes:axesBlock('InputXML',up,plantNorth)})}),
+      ...(!problem&&{axes:axesBlock('InputXML',up,plantNorth)})}),
     sources: [createUxmlSource({id: 'INPUT_XML-SOURCE', format: SOURCE_FORMATS.INPUT_XML,
       name: 'source-input.xml', hash: digest, sourceText: text})],
     inputXml: {
@@ -1728,6 +1729,12 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
       writerPolicy: 'PATCH_ORIGINAL_BYTES_BY_EXACT_SOURCE_REF_ONLY',
     },
   });
+  if(problem)doc.diagnostics.push(createUxmlDiagnostic({
+    id:'IX-S3-AXES',severity:'WARNING',code:problem,sourceId:'INPUT_XML-SOURCE',
+    message:problem===INPUT_XML_AXES_CODES.UNIT
+      ?'The InputXML lengths are not in mm and are not converted, so the document has no header.axes'
+      :'The InputXML does not say which way is up (no usable NORTH_X/Y/Z or one-way rests); read as Y up, so the document has no header.axes',
+  }));
   const lineAttr = firstElementAttrs(text, 'PIPINGMODEL');
   const line = lineNoFromAttributes(lineAttr) || 'CAESAR-INPUTXML';
   const pipelineId = ensurePipeline(doc, line, line, lineAttr);

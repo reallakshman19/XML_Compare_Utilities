@@ -12,6 +12,9 @@ import {inputXmlSourceAxes} from '../uxml/UxmlInputXmlSourceFields.js';
 import {applyUxmlEditOps,UXML_EDIT_OPS_SCHEMA} from '../uxml/UxmlEditOpsPatchBack.js';
 import {proveInputXmlSameRunCoincidence} from '../uxml/UxmlInputXmlSameRunCoincidence.js';
 import {mapPsi116ToUxml} from '../uxml/UxmlPsi116SchemaMapper.js';
+import {patchOriginalFromCategorized} from '../uxml/UxmlCategorizedPatchBack.js';
+import {mapCategorizedInputXmlToUxml} from '../uxml/UxmlCategorizedInputXmlSchemaMapper.js';
+import {inputXmlToCategorizedInputXml} from '../xml-compare/CategorizedInputXmlConverter.js';
 import {ciiFromRow,readAxes,rowFromCii,rowFromPsi116,rowProblem} from '../uxml/axes/uxml-axes.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -29,6 +32,7 @@ const file=(header,nodes,points,{absolute=true,body=''}={})=>
   '<UNITS><LENGTH LABEL="mm." FACTOR="25.400000"/></UNITS></PIPINGMODEL></CAESARII>';
 // One model: 1000 east, 2000 up, 3000 north. Plan north is -Z in the Y-up file and +Y in the Z-up file.
 const NODES=[[10,20],[20,30],[30,40]];
+const UNSTATED='INPUT_XML_AXES_UP_NOT_STATED';
 const chain=p=>p.slice(1).map((b,i)=>[p[i],b]);
 const IN_FILE={
   Y:chain([[0,0,0],[1000,0,0],[1000,2000,0],[1000,2000,-3000]]),
@@ -58,22 +62,68 @@ test('the header says where the numbers came from',()=>{
   }
 });
 
+test('north between two axes still rules out the axis it has a part of',()=>{
+  const stop='<RESTRAINT NODE="20" TYPE="18"/>',up=(h,body)=>inputXmlSourceAxes(file(h,NODES,IN_FILE.Y,{body}));
+  assert.deepEqual(up('NORTH_X="-0.7071" NORTH_Y="0" NORTH_Z="-0.7071"',stop),{up:'+Y',plantNorth:null,problem:null});
+  assert.deepEqual(up('NORTH_X="0.7071" NORTH_Y="0.7071" NORTH_Z="0"',''),{up:'+Z',plantNorth:null,problem:null});
+});
+
+test('only real tags count: CDATA, processing instructions, DOCTYPE, look-alike names and unused slots do not',()=>{
+  const Y=NORTH_FOR.Y,X='NORTH_X="-1" NORTH_Y="0" NORTH_Z="0"',ghost='<PIPINGMODEL NORTH_Y="1">';
+  const before=(h,extra,body='<RESTRAINT NODE="20" TYPE="17"/>')=>inputXmlSourceAxes(
+    file(h,NODES,IN_FILE.Y,{body}).replace('<PIPINGMODEL ',extra+'<PIPINGMODEL '));
+  for(const extra of ['<NOTE><![CDATA['+ghost+']]></NOTE>','<?note '+ghost+' ?>','<PIPINGMODEL-INFO NORTH_Y="1"/>',
+    '<pipingmodel NORTH_Y="1"/>','<NOTE><![CDATA[<!--]]></NOTE><!-- a real comment -->'])
+    assert.deepEqual(before(Y,extra),{up:'+Y',plantNorth:'-Z',problem:null},extra);
+  assert.equal(before(Y,'','<PIPINGMODEL-INFO NORTH_Y="1"/><pipingmodel NORTH_Y="1"/>').up,'+Y','look-alikes after the model tag');
+  const doctype="<!DOCTYPE CAESARII [<!ENTITY n '"+ghost+"'>]>";
+  assert.equal(inputXmlSourceAxes(doctype+file(Y,NODES,IN_FILE.Y)).up,'+Y');
+  for(const body of ['<N><![CDATA[<RESTRAINT NODE="20" TYPE="18"/>]]></N>','<RESTRAINT-LOG NODE="20" TYPE="18"/>',
+    '<RESTRAINT NODE="-1.010100" TYPE="18.000000"/>'])
+    assert.equal(before(X,'',body).problem,UNSTATED,body);
+});
+
+test("XCU's own XML to CII debug export is Y up although its header says north is Y",()=>{
+  const write=(source,h)=>file(h,NODES,IN_FILE.Y,{absolute:false}).replace('XML_TYPE="Input"','XML_TYPE="Input" SOURCE="'+source+'"');
+  const SOURCE='XML-&gt;CII enriched InputXML debug export';
+  const doc=read(write(SOURCE,'NORTH_Y="1" NORTH_Z="0"'));
+  assert.deepEqual(points(doc),STORED);
+  assert.deepEqual([doc.header.axes.source.up,doc.header.axes.source.plantNorth],['+Y','-Z']);
+  assert.equal(read(write(SOURCE,'NORTH_X="0" NORTH_Y="1" NORTH_Z="0"')).header.axes.source.up,'+Z','a CAESAR header under the same label');
+  assert.equal(read(write('Another export','NORTH_Y="1" NORTH_Z="0"')).header.axes.source.up,'+Z');
+  const script=readFileSync(join(root,'converters/scripts/xml_to_inputxml_debug.py'),'utf8');
+  assert.ok(script.includes('"SOURCE": "XML->CII enriched InputXML debug export"')&&script.includes('"NORTH_Y": "1", "NORTH_Z": "0"'),
+    'the script changed its header: look at this rule again');
+});
+
+test('lengths that are not mm: no block, a named warning, and the tool refuses',()=>{
+  const inches=file(NORTH_FOR.Z,NODES,IN_FILE.Z).replace('LABEL="mm." FACTOR="25.400000"','LABEL="in." FACTOR="1.000000"');
+  const doc=read(inches);
+  assert.equal('axes' in doc.header,false);
+  assert.deepEqual(doc.diagnostics.map(d=>d.code),['INPUT_XML_AXES_LENGTH_NOT_MM']);
+  assert.deepEqual(points(doc),STORED,'still turned by the stated axis');
+  assert.throws(()=>readAxes(doc),{code:'AXES_MISSING_INPUTXML'});
+});
+
 test('north on X: the one-way rests decide; comments, empty values and letter case do not mislead',()=>{
   const rest=t=>`<RESTRAINT NODE="20" TYPE="${t}"/>`,axes=(h,body='')=>inputXmlSourceAxes(file(h,NODES,IN_FILE.Y,{body}));
   const X='NORTH_X="-1" NORTH_Y="0" NORTH_Z="0"';
-  assert.deepEqual(axes(X,rest('17.000000')),{up:'+Y',stated:true,plantNorth:'-X'});
-  assert.deepEqual(axes(X,rest(18)),{up:'+Z',stated:true,plantNorth:'-X'});
-  assert.equal(axes(X).stated,false);
-  assert.equal(axes(X,rest(17)+rest(18)).stated,false);
-  assert.equal(axes(X,'<!--'+rest(18)+'-->'+rest(17)).stated,true);
-  assert.equal(axes('NORTH_X="-1.010100" NORTH_Y="-1.010100" NORTH_Z="-1.010100"').stated,false);
+  assert.deepEqual(axes(X,rest('17.000000')),{up:'+Y',plantNorth:'-X',problem:null});
+  assert.deepEqual(axes(X,rest(18)),{up:'+Z',plantNorth:'-X',problem:null});
+  assert.equal(axes(X).problem,UNSTATED);
+  assert.equal(axes(X,rest(17)+rest(18)).problem,UNSTATED);
+  assert.equal(axes(X,rest(2)+rest(18)).problem,UNSTATED,'one side stop proves nothing');
+  assert.equal(axes(X,'<!--'+rest(18)+'-->'+rest(17)).problem,null);
+  assert.equal(axes('NORTH_X="-1.010100" NORTH_Y="-1.010100" NORTH_Z="-1.010100"').problem,UNSTATED);
   assert.equal(axes("north_y = '1.0'").up,'+Z');
+  assert.equal(axes('JOB="a>b" NORTH_Y="1"').up,'+Z','a > inside a value');
 });
 
 test('a file that does not say which way is up gets no block, and the tool refuses it by name',()=>{
   const xml=file('',NODES,IN_FILE.Y),doc=read(xml);
   assert.equal('axes' in doc.header,false);
   assert.deepEqual(points(doc),STORED,'read as Y up, as before');
+  assert.deepEqual(doc.diagnostics.map(d=>d.code),[UNSTATED]);
   assert.throws(()=>readAxes(doc),{code:'AXES_MISSING_INPUTXML'});
   const dir=mkdtempSync(join(tmpdir(),'uxml-axes-'));
   try{
@@ -83,7 +133,7 @@ test('a file that does not say which way is up gets no block, and the tool refus
     };
     const refused=run(xml),accepted=run(file(NORTH_FOR.Z,NODES,IN_FILE.Z));
     assert.equal(refused.status,1);assert.equal(refused.stdout,'');
-    assert.match(refused.stderr,/AXES_MISSING_INPUTXML/);
+    assert.match(refused.stderr,/INPUT_XML_AXES_UP_NOT_STATED/);
     assert.equal(accepted.status,0,accepted.stderr);
     assert.equal(JSON.parse(accepted.stdout).header.axes.source.up,'+Z');
   }finally{rmSync(dir,{recursive:true,force:true});}
@@ -111,6 +161,26 @@ test('merging two nodes at one point works in a Y-up and in a Z-up file, and is 
     assert.equal(Buffer.from(done.bytes).toString('utf8'),xml.replace('FROM_NODE="40"','FROM_NODE="30"'),up);
     assert.equal((await merge(aliasFile(up,5))).ok,false,up);
   }
+});
+
+test('an edit of a restraint type that would turn the whole model is refused',async()=>{
+  const X='NORTH_X="-1" NORTH_Y="0" NORTH_Z="0"',fixture=readFileSync(join(root,'tests/fixtures/uxml-s3-synthetic.workspace.delta-only.input.xml'),'utf8');
+  const edit=async(original,to)=>{
+    const baseline=inputXmlToCategorizedInputXml(original),changed=baseline.replaceAll(/(<RESTRAINT\b[^>]*\bTYPE=")17\.0+"/g,'$1'+to+'"');
+    assert.notEqual(changed,baseline);
+    return patchOriginalFromCategorized(original,baseline,changed,{fileSha256:sha(original)});
+  };
+  const onX=fixture.replace(/NORTH_Z="[^"]*" NORTH_Y="[^"]*" NORTH_X="[^"]*"/,X);
+  assert.notEqual(onX,fixture);
+  assert.deepEqual([(await edit(onX,'18.000000')).code,(await edit(onX,'7.000000')).code],Array(2).fill('S42_VERTICAL_AXIS_WOULD_CHANGE'));
+  assert.equal((await edit(fixture,'18.000000')).ok,true,'north on Z decides here, so the type may change');
+});
+
+test('the categorized reader passes the block of the original on',async()=>{
+  const xml=file(NORTH_FOR.Z,NODES,IN_FILE.Z);
+  const r=await mapCategorizedInputXmlToUxml(inputXmlToCategorizedInputXml(xml),{originalInputXml:xml,fileSha256:sha(xml)});
+  assert.equal(r.ok,true,JSON.stringify(r).slice(0,300));
+  assert.deepEqual(r.uxml.header.axes,read(xml).header.axes);
 });
 
 test('the same-run proof reports its points in stored axes for both files',async()=>{

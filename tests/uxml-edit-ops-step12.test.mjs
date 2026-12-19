@@ -465,7 +465,13 @@ test('R2 PIN planner original literal witness refusal',()=>{
 test('R2 PIN source-field sentinel absolute coordinate refusal',()=>{
   assert.throws(()=>absoluteInputXmlSourceWitness({
     FROM_X:'-1.010100',FROM_Y:'0',FROM_Z:'0',
-  },'FROM'),e=>e.code===R.COORDINATE);
+  },'FROM','+Y'),e=>e.code===R.COORDINATE);
+});
+test('a literal point without a named vertical axis is refused',()=>{
+  const at={FROM_X:'1',FROM_Y:'2',FROM_Z:'3'};
+  assert.deepEqual(absoluteInputXmlSourceWitness(at,'FROM','+Y').point,{x:1,y:-3,z:2});
+  assert.deepEqual(absoluteInputXmlSourceWitness(at,'FROM','+Z').point,{x:1,y:2,z:3});
+  assert.throws(()=>absoluteInputXmlSourceWitness(at,'FROM'),e=>e.code===R.COORDINATE);
 });
 
 test('R2 PIN planner sourceRef anchored flag refusal',()=>{

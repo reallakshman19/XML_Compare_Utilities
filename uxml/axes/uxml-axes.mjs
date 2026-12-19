@@ -70,15 +70,28 @@ export function readAxes(doc) {
   if (Object.keys(STORED).some((k) => axes.stored?.[k] !== STORED[k])) refuse('AXES_STORED_NOT_Z_UP', JSON.stringify(axes.stored ?? null));
   checkUp(axes.source?.up);
   if (axes.source.map !== MAPS[axes.source.up]) refuse('AXES_MAP_WRONG', `${axes.source.map} for ${axes.source.up} (mirrored, or it disagrees with up)`);
+  const { format, up, plantNorth: north = null } = axes.source;
+  if (typeof format !== 'string' || !format) refuse('AXES_SOURCE_WRONG', 'source.format is missing');
+  if (north !== null && (!/^[+-][XYZ]$/.test(north) || north[1] === up[1])) refuse('AXES_SOURCE_WRONG', `plantNorth ${north} with ${up} up`);
   return { stated: true, source: axes.source, warning: null };
 }
 
-/** Vertical axis of an InputXML: from NORTH, else from its one-way rests. null: the file does not say, so ask the user. */
+/**
+ * Vertical axis of an InputXML. null: the file does not say, so ask the user.
+ * North is level, so north with a part along Y means Z up, and the other way round. Only when north is
+ * on X do the one-way rests decide: 17 (+Y) or 18 (+Z), not both, and more of them than two-way
+ * restraints on the other axis (3 or 2), because a single side stop proves nothing.
+ */
 export function inputXmlUp(north, types = []) {
-  if (Math.abs(north?.y ?? 0) > 0.99) return '+Z';
-  if (Math.abs(north?.z ?? 0) > 0.99) return '+Y';
-  const plusY = types.includes(17), plusZ = types.includes(18);
-  return plusY === plusZ ? null : plusY ? '+Y' : '+Z';
+  const part = (v) => (Number.isFinite(v) && Math.abs(v + 1.0101) > 1e-5 ? v : 0); // -1.0101: empty
+  const n = { x: part(north?.x), y: part(north?.y), z: part(north?.z) };
+  if (given(n)) {
+    const { y, z } = unit(n), alongY = Math.abs(y) > 0.01, alongZ = Math.abs(z) > 0.01;
+    if (alongY || alongZ) return alongY && alongZ ? null : alongY ? '+Z' : '+Y';
+  }
+  const count = (t) => types.filter((q) => q === t).length;
+  if (count(17) && count(18)) return null;
+  return count(17) > count(3) ? '+Y' : count(18) > count(2) ? '+Z' : null;
 }
 
 // ---- restraint rows ----------------------------------------------------------------------------
@@ -175,9 +188,9 @@ const SHAPES = Object.freeze({
   ANCHOR: (r) => (r.direction == null || r.direction === '') && r.unilateral === false,
   REST: (r) => r.frame === 'GLOBAL' && r.direction === 'Z',
   SPRING: (r) => r.frame === 'GLOBAL' && r.direction === 'Z',
-  GUIDE: (r) => r.frame === 'PIPE' && r.direction === 'LATERAL' && r.unilateral === false && !r.reference,
+  GUIDE: (r) => r.frame === 'PIPE' && r.direction === 'LATERAL' && r.unilateral === false && r.reference == null,
   LINESTOP: (r) => r.frame === 'PIPE' && r.direction === 'AXIAL' && r.unilateral === false,
-  RESTRAINT: (r) => r.frame === 'GLOBAL' && (r.direction === 'CUSTOM' ? given(r.vector) : r.unilateral ? ['X+', 'X-', 'Y+', 'Y-', 'Z-'].includes(r.direction) : ['X', 'Y'].includes(r.direction)),
+  RESTRAINT: (r) => r.frame === 'GLOBAL' && (r.direction === 'CUSTOM' ? r.unilateral === false && given(r.vector) : r.unilateral ? ['X+', 'X-', 'Y+', 'Y-', 'Z-'].includes(r.direction) : ['X', 'Y'].includes(r.direction)),
 });
 const DIRECTION = /^([XYZ]|AXIAL|LATERAL|LATERAL_2)[+-]?$|^CUSTOM$/;
 
@@ -187,6 +200,9 @@ export function rowProblem(r) {
   if (!['GLOBAL', 'PIPE'].includes(r.frame)) return `${r.kind}: frame must be GLOBAL or PIPE`;
   if (typeof r.unilateral !== 'boolean') return `${r.kind}: say one-way or two-way (unilateral true or false)`;
   if (r.direction != null && r.direction !== '' && !DIRECTION.test(r.direction)) return `${r.kind}: unknown direction ${r.direction}`;
+  const below = ['gap', 'stiffness', 'frictionCoefficient'].find((k) => r[k] != null && !(Number.isFinite(r[k]) && r[k] >= 0));
+  if (below) return `${r.kind}: ${below} must be 0 or more, or null`;
+  if (r.vector != null && !['x', 'y', 'z'].every((k) => Number.isFinite(r.vector[k]))) return `${r.kind}: vector needs x, y and z`;
   return SHAPES[r.kind] && !SHAPES[r.kind](r) ? `${r.kind}: ${r.frame} ${r.direction} ${r.unilateral ? 'one-way' : 'two-way'} is not allowed` : null;
 }
 

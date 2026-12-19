@@ -12,15 +12,15 @@
   "definitions": {
     "axes": {
       "description": "'stored' never changes. 'source' says which way was up in the file the coordinates came from.",
-      "type": "object", "additionalProperties": false, "required": ["version", "stored", "source"],
+      "type": "object", "required": ["version", "stored", "source"],
       "properties": {
         "version": { "const": "uxml-axes/1" },
         "stored": {
-          "type": "object", "additionalProperties": false, "required": ["id", "up", "unit"],
+          "type": "object", "required": ["id", "up", "unit"],
           "properties": { "id": { "const": "PSI116_XYZ_MM" }, "up": { "const": "+Z" }, "unit": { "const": "mm" } }
         },
         "source": {
-          "type": "object", "additionalProperties": false, "required": ["format", "up", "map"],
+          "type": "object", "required": ["format", "up", "map"],
           "properties": {
             "format": { "type": "string", "minLength": 1, "description": "For example CII 11.0, INPUT_XML, PSI116, or the app's own name." },
             "up": { "enum": ["+Y", "+Z"], "description": "The vertical axis of the source's coordinates." },
@@ -28,8 +28,8 @@
             "plantNorth": { "enum": ["+X", "-X", "+Y", "-Y", "+Z", "-Z", null], "description": "North in the source's own axes. Information only: it never turns the model." }
           },
           "oneOf": [
-            { "properties": { "up": { "const": "+Y" }, "map": { "const": "X,-Z,Y" } } },
-            { "properties": { "up": { "const": "+Z" }, "map": { "const": "X,Y,Z" } } }
+            { "properties": { "up": { "const": "+Y" }, "map": { "const": "X,-Z,Y" }, "plantNorth": { "enum": ["+X", "-X", "+Z", "-Z", null] } } },
+            { "properties": { "up": { "const": "+Z" }, "map": { "const": "X,Y,Z" }, "plantNorth": { "enum": ["+X", "-X", "+Y", "-Y", null] } } }
           ]
         }
       }
@@ -56,7 +56,7 @@
         "frame": { "enum": ["GLOBAL", "PIPE"] },
         "direction": { "type": ["string", "null"], "pattern": "^$|^([XYZ]|AXIAL|LATERAL|LATERAL_2)[+-]?$|^CUSTOM$", "description": "GLOBAL: letters of the STORED axes (Z is up). PIPE: AXIAL is along the pipe, LATERAL is level and square to it. One-way: the sign follows the letter, and is the way the support pushes the pipe." },
         "unilateral": { "type": "boolean", "description": "true: one-way." },
-        "vector": { "type": ["object", "null"], "required": ["x", "y", "z"], "description": "CUSTOM only: the direction in stored axes." },
+        "vector": { "type": ["object", "null"], "required": ["x", "y", "z"], "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } }, "description": "CUSTOM only: the direction in stored axes." },
         "gap": { "type": ["number", "null"], "minimum": 0, "description": "mm" },
         "stiffness": { "type": ["number", "null"], "minimum": 0, "description": "N/mm. null: rigid." },
         "frictionCoefficient": { "type": ["number", "null"], "minimum": 0 }
@@ -69,7 +69,7 @@
         { "if": { "properties": { "kind": { "const": "RESTRAINT" } } }, "then": { "required": ["direction"], "properties": { "frame": { "const": "GLOBAL" } }, "oneOf": [
           { "properties": { "direction": { "enum": ["X", "Y"] }, "unilateral": { "const": false } } },
           { "properties": { "direction": { "enum": ["X+", "X-", "Y+", "Y-", "Z-"] }, "unilateral": { "const": true } } },
-          { "required": ["vector"], "properties": { "direction": { "const": "CUSTOM" }, "vector": { "type": "object" } } }
+          { "required": ["vector"], "properties": { "direction": { "const": "CUSTOM" }, "unilateral": { "const": false }, "vector": { "type": "object", "not": { "properties": { "x": { "const": 0 }, "y": { "const": 0 }, "z": { "const": 0 } } } } } }
         ] } }
       ]
     }

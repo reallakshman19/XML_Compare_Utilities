@@ -82,7 +82,18 @@
     { "north": [-1, 0, 0], "types": [17, 7, 10], "up": "+Y" },
     { "north": [-1, 0, 0], "types": [18], "up": "+Z" },
     { "north": [-1, 0, 0], "types": [17, 18], "up": null },
-    { "north": [-1, 0, 0], "types": [7], "up": null }
+    { "north": [-1, 0, 0], "types": [7], "up": null },
+    { "north": [-0.7071, 0, -0.7071], "types": [2, 18], "up": "+Y" },
+    { "north": [-0.7071, 0, -0.7071], "types": [], "up": "+Y" },
+    { "north": [0.7071, 0.7071, 0], "types": [17], "up": "+Z" },
+    { "north": [0.97, 0, -0.24], "types": [18], "up": "+Y" },
+    { "north": [0, 0.7071, 0.7071], "types": [17], "up": null },
+    { "north": [-1, 0, 0], "types": [2, 18], "up": null },
+    { "north": [-1, 0, 0], "types": [2, 18, 18], "up": "+Z" },
+    { "north": [-1, 0, 0], "types": [3, 17], "up": null },
+    { "north": [-1, 0, 0], "types": [2, 3, 17, 17], "up": "+Y" },
+    { "north": [-1.0101, -1.0101, -1.0101], "types": [17], "up": "+Y" },
+    { "north": null, "types": [], "up": null }
   ],
   "headers": [
     { "name": "Y-up source", "change": {}, "result": "stated" },
@@ -91,6 +102,9 @@
     { "name": "map disagrees with up", "change": { "source": { "format": "X", "up": "+Z", "map": "X,-Z,Y" } }, "result": "AXES_MAP_WRONG" },
     { "name": "stored Y up", "change": { "stored": { "id": "PSI116_XYZ_MM", "up": "+Y", "unit": "mm" } }, "result": "AXES_STORED_NOT_Z_UP" },
     { "name": "newer version", "change": { "version": "uxml-axes/2" }, "result": "AXES_VERSION_UNKNOWN" },
+    { "name": "no format", "change": { "source": { "up": "+Y", "map": "X,-Z,Y" } }, "result": "AXES_SOURCE_WRONG" },
+    { "name": "plant north is no axis", "change": { "source": { "format": "X", "up": "+Y", "map": "X,-Z,Y", "plantNorth": "north" } }, "result": "AXES_SOURCE_WRONG" },
+    { "name": "plant north points up", "change": { "source": { "format": "X", "up": "+Y", "map": "X,-Z,Y", "plantNorth": "-Y" } }, "result": "AXES_SOURCE_WRONG" },
     { "name": "no block", "doc": { "header": {} }, "result": "AXES_NOT_STATED" },
     { "name": "no block, made from an InputXML", "doc": { "header": {}, "sources": [{ "format": "CAESARII_INPUTXML" }] }, "result": "AXES_MISSING_INPUTXML" }
   ],
