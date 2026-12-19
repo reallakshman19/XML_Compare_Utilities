@@ -7,8 +7,9 @@ import {mapCaesarInputXmlToUxmlStrict} from './UxmlInputXmlSchemaMapper.js';
 import {scanOriginalInputXmlStructure} from './UxmlInputXmlSourceStructure.js';
 import {INPUTXML_DELTA_TOLERANCE,INPUTXML_HUB_FRAME} from './UxmlInputXmlDeltaGraph.js';
 import {inventoryInputXml} from './UxmlEditOpsTypedInventory.js';
-import {exactNodeId,xmlDecode,readInputXmlSourceField,absoluteInputXmlSourceWitness}
-  from './UxmlInputXmlSourceFields.js';
+import {exactNodeId,xmlDecode,readInputXmlSourceField,absoluteInputXmlSourceWitness,
+  inputXmlSourceAxes,strictDocumentUp} from './UxmlInputXmlSourceFields.js';
+import {toStored} from './axes/uxml-axes.mjs';
 import {assertOwnerGroupSpread,ownerGroups,assertNoNewSelfConnected}
   from './UxmlEditOpsInvariants.js';
 import {verifyUxmlEditOpsIndependent}
@@ -188,23 +189,24 @@ function declaredLengthMmPerSource(source,rows){
 function exactDeltaAgreement(from,to,delta,mmPerNative){
   const gapMm=Math.hypot(
     (to.x-from.x-delta.x)*mmPerNative,
-    (to.y-from.y+delta.z)*mmPerNative,
-    (to.z-from.z-delta.y)*mmPerNative,
+    (to.y-from.y-delta.y)*mmPerNative,
+    (to.z-from.z-delta.z)*mmPerNative,
   );
   return {gapMm,ok:gapMm<=INPUTXML_DELTA_TOLERANCE};
 }
 const exactDeltaWithinMmTolerance=(from,to,delta,scale)=>
   exactDeltaAgreement(from,to,delta,scale).ok;
 
-function assertExactOriginalDeltaGeometry(rows,mmPerNative){
+// Returns every row's DELTA in hub axes. up: the file's vertical axis.
+function assertExactOriginalDeltaGeometry(rows,mmPerNative,up){
   const exactDeltas=[];
   for(const row of rows){
     const attrs=writerSourceAttributes(row.open);
-    const delta={
+    const delta=toStored({
       x:exactWriterDelta(attrs,'X',row.index),
       y:exactWriterDelta(attrs,'Y',row.index),
       z:exactWriterDelta(attrs,'Z',row.index),
-    };
+    },up);
     exactDeltas.push(delta);
     // Only literal endpoint coordinates can independently prove a DELTA.
     // This is supplementary to the existing strict S3, source identity,
@@ -223,8 +225,8 @@ function assertExactOriginalDeltaGeometry(rows,mmPerNative){
     if(!paired)continue;
     let from,to;
     try{
-      from=absoluteInputXmlSourceWitness(attrs,'FROM').point;
-      to=absoluteInputXmlSourceWitness(attrs,'TO').point;
+      from=absoluteInputXmlSourceWitness(attrs,'FROM',up).point;
+      to=absoluteInputXmlSourceWitness(attrs,'TO',up).point;
     }catch(error){
       if(error?.code===R.CARRIER)
         throw new Refusal(R.CARRIER,{row:row.index});
@@ -257,7 +259,8 @@ function originalWitness(originalText,measured){
   const rows=scanOriginalInputXmlStructure(originalText);
   need(Boolean(rows),R.SOURCE);
   const {mmPerNative,label}=declaredLengthMmPerSource(originalText,rows);
-  const exactDeltas=assertExactOriginalDeltaGeometry(rows,mmPerNative);
+  const exactDeltas=assertExactOriginalDeltaGeometry(rows,mmPerNative,
+    inputXmlSourceAxes(originalText).up);
   let doc;
   try{doc=mapCaesarInputXmlToUxmlStrict(originalText,{fileSha256:measured});}
   catch{throw new Refusal(R.SOURCE);}
@@ -311,7 +314,8 @@ function originalWitnessPoints(doc,id){
     if(present.length===3){
       need(fields.every(v=>/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(String(v))&&
         Number.isFinite(Number(v))),R.COINCIDENCE,{node:id});
-      points.push({x:Number(fields[0]),y:-Number(fields[2]),z:Number(fields[1])});
+      points.push(toStored({x:Number(fields[0]),y:Number(fields[1]),
+        z:Number(fields[2])},strictDocumentUp(doc)));
     }
   }
   return points;

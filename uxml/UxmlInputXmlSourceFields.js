@@ -3,6 +3,7 @@
  * Strict-S3 and original-byte patcher use one normalized field lookup.
  * Keep raw, XML-decoded, numeric identifiers distinct with original spans.
  */
+import {inputXmlUp,toStored} from './axes/uxml-axes.mjs';
 export const INPUT_XML_SOURCE_FIELD_SCHEMA='input-xml-source-field/v1';
 const MAX_DECIMAL=128;
 const MAX_POWER=128;
@@ -100,8 +101,40 @@ export function readInputXmlSourceField(attributes,name,{node=false,sentinel=fal
     byteRange:selected.byteRange??null,quote:selected.quote??null,
   };
 }
-/** CAESAR input-frame original X/Y/Z => hub (X,-Z,Y), never delta-origin. */
-export function absoluteInputXmlSourceWitness(attributes,endpoint){
+const TAG_BODY='((?:"[^"]*"|\'[^\']*\'|[^\'">])*)>';
+const attributesOf=body=>Object.fromEntries(
+  [...body.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)]
+    .map(m=>[m[1].toUpperCase(),m[2]??m[3]]));
+const ASSUMED_UP='+Y';
+const statedNumber=text=>{
+  const n=Number(text);
+  return String(text??'').trim()===''||!Number.isFinite(n)||Math.abs(n+1.0101)<1e-5?null:n;
+};
+/**
+ * Which way is up in an InputXML, from NORTH_X/Y/Z, else from its one-way rests.
+ * @param {string} xmlText
+ * @returns {{up:'+Y'|'+Z',stated:boolean,plantNorth:string|null}} stated false: the
+ *   file does not say, and up is the old assumption (Y up).
+ */
+export function inputXmlSourceAxes(xmlText){
+  const text=String(xmlText??'').replace(/<!--[\s\S]*?-->/g,'');
+  const model=new RegExp('<\\s*PIPINGMODEL\\b'+TAG_BODY,'i').exec(text);
+  const attrs=attributesOf(model?.[1]??'');
+  const [x,y,z]=['X','Y','Z'].map(axis=>statedNumber(attrs['NORTH_'+axis])??0);
+  const types=[...text.matchAll(new RegExp('<\\s*RESTRAINT\\b'+TAG_BODY,'gi'))]
+    .map(m=>statedNumber(attributesOf(m[1]).TYPE)).filter(n=>n!==null);
+  const north=Object.entries({X:x,Y:y,Z:z}).find(([,n])=>Math.abs(n)>0.99);
+  const up=inputXmlUp({x,y,z},types);
+  return {up:up??ASSUMED_UP,stated:up!==null,
+    plantNorth:north?(north[1]<0?'-':'+')+north[0]:null};
+}
+/**
+ * The axis a strict document was turned from. A document without header.axes
+ * came from a file that does not say; the reader took that one as Y up.
+ */
+export const strictDocumentUp=doc=>doc?.header?.axes?.source?.up??ASSUMED_UP;
+/** CAESAR input-frame original X/Y/Z => hub axes, never delta-origin. up: the file's vertical axis. */
+export function absoluteInputXmlSourceWitness(attributes,endpoint,up){
   const prefix=String(endpoint).toUpperCase();
   guard(prefix==='FROM'||prefix==='TO','INPUT_XML_ALIAS_COORDINATE_UNPROVEN');
   const fields=['X','Y','Z'].map(axis=>readInputXmlSourceField(attributes,prefix+'_'+axis));
@@ -111,8 +144,8 @@ export function absoluteInputXmlSourceWitness(attributes,endpoint){
     'INPUT_XML_ALIAS_COORDINATE_UNPROVEN',
     {endpoint:prefix});
   return {
-    point:{x:Number(fields[0].decoded),y:-Number(fields[2].decoded),
-      z:Number(fields[1].decoded)},
+    point:toStored({x:Number(fields[0].decoded),y:Number(fields[1].decoded),
+      z:Number(fields[2].decoded)},up),
     evidence:fields.map(f=>({field:f.field,raw:f.raw,byteRange:f.byteRange})),
   };
 }

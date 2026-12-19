@@ -23,7 +23,7 @@ const FILES = [
   'uxml/UxmlTypes.js',
   'uxml/UxmlProfileDetector.js',
   'uxml/UxmlValidationGate.js',
-  'uxml/UxmlPsi116SchemaMapper.js',
+  'uxml/UxmlPsi116SchemaMapper.js', 'uxml/axes/uxml-axes.mjs',
   'tools/psi116-to-uxml.mjs',
   'tests/uxml-psi116-s1.test.mjs',
 ];
@@ -31,7 +31,7 @@ const FILES = [
 function inIsolatedReader(fn) {
   const root = mkdtempSync(join(tmpdir(), 'uxml-s1-mutant-'));
   try {
-    for (const dir of ['uxml', 'tools', 'tests']) mkdirSync(join(root, dir));
+    for (const dir of ['uxml', 'uxml/axes', 'tools', 'tests']) mkdirSync(join(root, dir));
     for (const file of FILES) copyFileSync(join(PROJECT_ROOT, file), join(root, file));
     writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
     return fn(root);

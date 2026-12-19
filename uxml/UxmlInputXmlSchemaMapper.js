@@ -49,7 +49,8 @@ import {
 import {validateUxmlDocument} from './UxmlValidationGate.js';
 import {solveCaesarInputXmlRuns,INPUTXML_HUB_FRAME,INPUTXML_SOURCE_FRAME} from './UxmlInputXmlDeltaGraph.js';
 import {scanOriginalInputXmlStructure} from './UxmlInputXmlSourceStructure.js';
-import {sourceFieldValue} from './UxmlInputXmlSourceFields.js';
+import {sourceFieldValue,inputXmlSourceAxes} from './UxmlInputXmlSourceFields.js';
+import {axesBlock,MAPS} from './axes/uxml-axes.mjs';
 
 import {
   LINE_NO_METADATA_KEYS,
@@ -1617,6 +1618,11 @@ export const mapInputXmlSchemaToUxml = mapInputXmlToUxml;
  * :T{URL-encoded TO_NODE}. A future writer must re-read the ORIGINAL file,
  * recompute its SHA, locate ordinal, compare both node identifiers and refuse
  * any mismatch. UXML is never a reconstituted InputXML writer.
+ *
+ * Axes: NORTH (else the one-way rests) says which axis is up. header.axes states
+ * it (contract uxml-axes/1). A file that does not say is read as Y up, as before,
+ * and gets NO header.axes: edits to the original bytes still work, and every
+ * reader of the contract refuses the document (AXES_MISSING_INPUTXML).
  */
 export const UXML_INPUTXML_S3_RECORD_SCHEMA = 'uxml-caesar-inputxml-source-reader/v1';
 const INPUTXML_POINT_FIELDS = Object.freeze([
@@ -1698,11 +1704,14 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
     throw new Error('INPUT_XML_SOURCE_ORDINAL_AMBIGUOUS');
   if (!tags.length) throw new Error('INPUT_XML_PIPINGELEMENT_REQUIRED');
   const digest = String(fileSha256).toLowerCase();
+  const {up,stated,plantNorth}=inputXmlSourceAxes(text);
+  const frameTransform='('+MAPS[up]+')';
   const graph=solveCaesarInputXmlRuns(tags.map((tag,index)=>({
-    index,attrs:tag.attrs||{...tag},...strictRawTagIdentity(tag,index)})));
+    index,attrs:tag.attrs||{...tag},...strictRawTagIdentity(tag,index)})),up);
   const doc = createUxmlDocument({
     header: createUxmlHeader({createdBy: 'UXML-S3/InputXML',
-      notes: 'Read-only delta graph in explicit run-local coordinate frames; PATCH original source only'}),
+      notes: 'Read-only delta graph in explicit run-local coordinate frames; PATCH original source only',
+      ...(stated&&{axes:axesBlock('InputXML',up,plantNorth)})}),
     sources: [createUxmlSource({id: 'INPUT_XML-SOURCE', format: SOURCE_FORMATS.INPUT_XML,
       name: 'source-input.xml', hash: digest, sourceText: text})],
     inputXml: {
@@ -1713,7 +1722,7 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
       coordinateAuthority: 'ANCHORED_OR_UNANCHORED_DELTA_GRAPH',
       sourceFrame:INPUTXML_SOURCE_FRAME,
       hubFrame:INPUTXML_HUB_FRAME,
-      frameTransform:'(X,-Z,Y)',
+      frameTransform,
       runs:graph.runs,
       crossUnanchoredRunPolicy:'REFUSE_CROSS_RUN_GAP_PROXIMITY_JOIN',
       writerPolicy: 'PATCH_ORIGINAL_BYTES_BY_EXACT_SOURCE_REF_ONLY',
@@ -1740,7 +1749,7 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
         sourceField:'PIPINGELEMENT@'+field};
   };
   doc.coordinateFrame={source:INPUTXML_SOURCE_FRAME,hub:INPUTXML_HUB_FRAME,
-    transform:'(X,-Z,Y)',unit:'mm',runCount:graph.runs.length,
+    transform:frameTransform,unit:'mm',runCount:graph.runs.length,
     unanchoredRunCount:graph.runs.filter(r=>!r.anchored).length};
   for (const [index, tag] of tags.entries()) {
     const attrs = tag.attrs || {};

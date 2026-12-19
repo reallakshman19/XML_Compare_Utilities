@@ -11,7 +11,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const files=[
   'uxml/UxmlCategorizedPatchBack.js','uxml/UxmlCategorizedProjectionMap.js',
   'uxml/UxmlCategorizedInputXmlSchemaMapper.js','uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js',
-  'uxml/UxmlInputXmlSourceStructure.js','uxml/UxmlInputXmlDeltaGraph.js',
+  'uxml/UxmlInputXmlSourceStructure.js','uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
   'uxml/UxmlConstants.js','uxml/UxmlTypes.js','uxml/UxmlValidationGate.js',
   'xml-compare/CategorizedInputXmlConverter.js',
   'xml-compare/XmlCompareCoordinateSideload.js',
