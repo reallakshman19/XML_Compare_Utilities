@@ -15,6 +15,7 @@ import {
   createUxmlSupport, createUxmlTopologyHint, createUxmlLoss,
 } from './UxmlTypes.js';
 import {validateUxmlDocument} from './UxmlValidationGate.js';
+import {axesBlock} from './axes/uxml-axes.mjs';
 
 export const UXML_PSI116_MAPPER_SCHEMA = 'uxml-psi116-source-reader/v1';
 const VERIFIED_NAMESPACES = new Set([
@@ -237,7 +238,8 @@ export function mapPsi116ToUxml(xmlText, {fileSha256} = {}) {
 
   const sha256 = String(fileSha256).toLowerCase();
   const doc = createUxmlDocument({
-    header: createUxmlHeader({createdBy: 'UXML-S1/PSI116', notes: 'Read-only; patch original via sourceRefs, never rebuild.'}),
+    header: createUxmlHeader({createdBy: 'UXML-S1/PSI116', notes: 'Read-only; patch original via sourceRefs, never rebuild.',
+      axes: axesBlock('PSI116 XML', '+Z')}), // <Position> is always Z up
     sources: [createUxmlSource({
       id: 'PSI116-SOURCE', format: SOURCE_FORMATS.PSI116,
       name: 'original-psi116.xml', hash: sha256,

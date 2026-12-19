@@ -3,7 +3,8 @@
  * A proof is source-relative; it grants no alias writer / TopoFix authority.
  */
 import {scanOriginalInputXmlStructure} from './UxmlInputXmlSourceStructure.js';
-import {readInputXmlSourceField,exactNodeId,xmlDecode} from './UxmlInputXmlSourceFields.js';
+import {readInputXmlSourceField,exactNodeId,xmlDecode,inputXmlSourceAxes}
+  from './UxmlInputXmlSourceFields.js';
 import {solveCaesarInputXmlRuns,INPUTXML_DELTA_TOLERANCE,INPUTXML_HUB_FRAME}
   from './UxmlInputXmlDeltaGraph.js';
 
@@ -334,7 +335,9 @@ export async function proveInputXmlSameRunCoincidence(request={}) {
     const bendProtected=originalBendExcludedNodes(originalText);
     if(bendProtected.has(source)||bendProtected.has(canonical))
       return refuse(C.BEND);
-    graph=solveCaesarInputXmlRuns(canonicalRowOrder(rows));
+    // Distances do not depend on the axis; only the witness points do.
+    graph=solveCaesarInputXmlRuns(canonicalRowOrder(rows),
+      inputXmlSourceAxes(originalText).up);
     evidence=originalWitnesses(graph);
   }catch(error){return refuse(sourceFailure(error));}
   const a=evidence.byNode.get(source),b=evidence.byNode.get(canonical);

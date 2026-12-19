@@ -3,7 +3,8 @@
  * The independent verifier deliberately DOES NOT import this module.
  */
 import {INPUTXML_DELTA_TOLERANCE,INPUTXML_HUB_FRAME} from './UxmlInputXmlDeltaGraph.js';
-import {exactNodeId,xmlDecode,absoluteInputXmlSourceWitness} from './UxmlInputXmlSourceFields.js';
+import {exactNodeId,xmlDecode,absoluteInputXmlSourceWitness,strictDocumentUp}
+  from './UxmlInputXmlSourceFields.js';
 
 export const STEP12_CODES=Object.freeze({
   GROUP_SPREAD:'INPUT_XML_ALIAS_GROUP_SPREAD',
@@ -47,7 +48,7 @@ export function physicalNodeWitnesses(doc,node){
       [point.x,point.y,point.z].every(Number.isFinite),STEP12_CODES.COORDINATE,
       {node,recordKey:ref.recordKey});
     let source;
-    try{source=absoluteInputXmlSourceWitness(attrs,ep);}
+    try{source=absoluteInputXmlSourceWitness(attrs,ep,strictDocumentUp(doc));}
     catch{throw err(STEP12_CODES.COORDINATE,{node,recordKey:ref.recordKey});}
     hits.push({point:{x:point.x,y:point.y,z:point.z},
       kind:'S3_SOLVED',recordKey:ref.recordKey,endpoint:ep});

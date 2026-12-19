@@ -12,14 +12,14 @@ const paths=[
   'uxml/UxmlConstants.js','uxml/UxmlTypes.js',
   'uxml/UxmlValidationGate.js','uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js',
   'uxml/UxmlInputXmlSourceStructure.js',
-  'uxml/UxmlInputXmlDeltaGraph.js',
+  'uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
   'utils/line-no-metadata.js','tools/inputxml-to-uxml.mjs',
   'tests/uxml-s3-caesar-inputxml.test.mjs',
 ];
 function isolated(fn) {
   const dest=mkdtempSync(join(tmpdir(),'uxml-s3-mutant-'));
   try {
-    for(const sub of ['uxml','utils','tools','tests'])mkdirSync(join(dest,sub));
+    for(const sub of ['uxml','uxml/axes','utils','tools','tests'])mkdirSync(join(dest,sub));
     for(const file of paths)copyFileSync(join(root,file),join(dest,file));
     writeFileSync(join(dest,'package.json'),'{"type":"module"}\n');
     return fn(dest);
@@ -51,8 +51,8 @@ function killed(path,from,to,kind){
 }
 test('S3_MUTANT_KILL_UNTRUSTED_ORIGIN: invented X=0 fails absolute source endpoint test',()=>{
   killed('uxml/UxmlInputXmlDeltaGraph.js',
-    '  return toHub({x:dims[0],y:dims[1],z:dims[2]});',
-    '  return toHub({x:0,y:dims[1],z:dims[2]});',
+    '  return toStored({x:dims[0],y:dims[1],z:dims[2]},up);',
+    '  return toStored({x:0,y:dims[1],z:dims[2]},up);',
     'ABSOLUTE_SOURCE_COORDINATE_MUTANT');
 });
 test('S3_MUTANT_KILL_RECORD_KEY: dropping source ordinal fails exact element identity test',()=>{

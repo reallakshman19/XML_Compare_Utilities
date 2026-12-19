@@ -268,11 +268,11 @@ test('S4.1 REFUSE source-bound output on failed shared UxmlValidationGate',async
   const root=fileURLToPath(new URL('../',import.meta.url));
   const dir=mkdtempSync(join(tmpdir(),'uxml-s4-1-gate-refusal-'));
   try{
-    for(const folder of ['uxml','xml-compare','utils'])mkdirSync(join(dir,folder));
+    for(const folder of ['uxml','uxml/axes','xml-compare','utils'])mkdirSync(join(dir,folder));
     for(const file of [
       'uxml/UxmlCategorizedInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceStructure.js','uxml/UxmlConstants.js',
       'uxml/UxmlTypes.js','uxml/UxmlValidationGate.js',
-      'uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js','uxml/UxmlInputXmlDeltaGraph.js',
+      'uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js','uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
       'utils/line-no-metadata.js',
       'xml-compare/CategorizedInputXmlConverter.js',
       'xml-compare/XmlCompareCoordinateSideload.js',

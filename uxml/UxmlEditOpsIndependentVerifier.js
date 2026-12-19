@@ -6,7 +6,7 @@
 import {mapCaesarInputXmlToUxmlStrict} from './UxmlInputXmlSchemaMapper.js';
 import {inventoryInputXml} from './UxmlEditOpsTypedInventory.js';
 import {exactNodeId,xmlDecode,absoluteInputXmlSourceWitness,
-  readInputXmlSourceField}
+  readInputXmlSourceField,strictDocumentUp}
   from './UxmlInputXmlSourceFields.js';
 import {INPUTXML_DELTA_TOLERANCE,INPUTXML_HUB_FRAME} from './UxmlInputXmlDeltaGraph.js';
 
@@ -81,7 +81,7 @@ function recomputeGroups(mapping,doc){
           port.coordinateFrame===INPUTXML_HUB_FRAME&&p&&
           [p.x,p.y,p.z].every(Number.isFinite),C.COORD,{owner,key});
         let raw;
-        try{raw=absoluteInputXmlSourceWitness(attrs,ref.endpoint).point;}
+        try{raw=absoluteInputXmlSourceWitness(attrs,ref.endpoint,strictDocumentUp(doc)).point;}
         catch{throw fail(C.COORD,{owner,key});}
         points.push(p,raw);
       }
