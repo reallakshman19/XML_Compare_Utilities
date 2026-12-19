@@ -12,7 +12,7 @@ const paths=[
   'uxml/UxmlConstants.js','uxml/UxmlTypes.js',
   'uxml/UxmlValidationGate.js','uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js',
   'uxml/UxmlInputXmlSourceStructure.js',
-  'uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
+  'uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
   'utils/line-no-metadata.js','tools/inputxml-to-uxml.mjs',
   'tests/uxml-s3-caesar-inputxml.test.mjs',
 ];

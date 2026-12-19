@@ -171,10 +171,14 @@ test('S3 output-identity: accepted fixture JSON bytes exactly equal pinned merge
     assert(scan(src),label+' structurally admitted');
     const oldDoc=oldModule.mapCaesarInputXmlToUxmlStrict(src,{fileSha256:sha(src)});
     const newDoc=strict(src,{fileSha256:sha(src)});
-    // Contract uxml-axes/1 adds header.axes, or a named warning when there is none.
-    // Nothing else may differ; all samples are Y up.
+    // Contract uxml-axes/1 adds header.axes, named warnings (IX-S3-...) and the rows of
+    // each support, one support per node. Every source restraint must still be there,
+    // and nothing else may differ; all samples are Y up.
+    const sourceRows=doc=>doc.supports.flatMap(s=>s.restraints.map(r=>s.componentId+JSON.stringify(r))).sort();
+    assert.deepEqual(sourceRows(newDoc),sourceRows(oldDoc),label+' source restraints');
     delete newDoc.header.axes;
-    newDoc.diagnostics=newDoc.diagnostics.filter(d=>d.id!=='IX-S3-AXES');
+    newDoc.supports=oldDoc.supports=[];
+    newDoc.diagnostics=newDoc.diagnostics.filter(d=>!d.id.startsWith('IX-S3-'));
     const a=Buffer.from(JSON.stringify(oldDoc),'utf8');
     const b=Buffer.from(JSON.stringify(newDoc),'utf8');
     assert.deepEqual(b,a,label+' entire S3 output JSON bytes must be identical');

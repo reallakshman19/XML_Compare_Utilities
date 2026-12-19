@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const modulePath='uxml/UxmlInputXmlSameRunCoincidence.js';
 const dependencies=[
-  modulePath,'uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
+  modulePath,'uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
   'uxml/UxmlInputXmlSourceFields.js','uxml/UxmlInputXmlSourceStructure.js',
   'tests/uxml-edit-ops-b3-fixtures.mjs','tests/uxml-edit-ops-b3-probe.mjs',
 ];

@@ -8,18 +8,19 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {mapCaesarInputXmlToUxmlStrict as strict} from '../uxml/UxmlInputXmlSchemaMapper.js';
-import {inputXmlSourceAxes} from '../uxml/UxmlInputXmlSourceFields.js';
+import {inputXmlSourceAxes as sourceAxes} from '../uxml/UxmlInputXmlSourceFields.js';
 import {applyUxmlEditOps,UXML_EDIT_OPS_SCHEMA} from '../uxml/UxmlEditOpsPatchBack.js';
 import {proveInputXmlSameRunCoincidence} from '../uxml/UxmlInputXmlSameRunCoincidence.js';
 import {mapPsi116ToUxml} from '../uxml/UxmlPsi116SchemaMapper.js';
 import {patchOriginalFromCategorized} from '../uxml/UxmlCategorizedPatchBack.js';
 import {mapCategorizedInputXmlToUxml} from '../uxml/UxmlCategorizedInputXmlSchemaMapper.js';
 import {inputXmlToCategorizedInputXml} from '../xml-compare/CategorizedInputXmlConverter.js';
-import {ciiFromRow,readAxes,rowFromCii,rowFromPsi116,rowProblem} from '../uxml/axes/uxml-axes.mjs';
+import {ciiFromRow,directionsHeld,problems,readAxes,rowFromCii,rowFromPsi116,rowProblem} from '../uxml/axes/uxml-axes.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const sha=x=>createHash('sha256').update(Buffer.from(x,'utf8')).digest('hex');
 const read=xml=>strict(xml,{fileSha256:sha(xml)});
+const inputXmlSourceAxes=xml=>{const {up,plantNorth,problem}=sourceAxes(xml);return {up,plantNorth,problem};};
 const NORTH_FOR={Y:'NORTH_X="0" NORTH_Y="0" NORTH_Z="-1"',Z:'NORTH_X="0" NORTH_Y="1" NORTH_Z="0"'};
 const triple=(base,p)=>['X','Y','Z'].map((a,i)=>`${base}_${a}="${p[i]}"`).join(' ');
 /** points: per element [from, to] in the file's own axes. */
@@ -220,4 +221,111 @@ test('GOLDEN-30: 43 restraints written by hand keep their CAESAR type through th
     assert.equal(row.unilateral,expected==='+Y',node+' '+expected);
     assert.equal(ciiFromRow(row,'+Y'),type,node);
   }
+});
+
+// ---- supports as contract rows -------------------------------------------------------------------
+
+const UNSET='-1.010100';
+const R=(node,type,{gap=UNSET,stiff=UNSET,mu=UNSET,cnode=UNSET,cos=[UNSET,UNSET,UNSET],tag='RESTRAINT'}={})=>
+  `<${tag} NUM="1" NODE="${node}" TYPE="${type}" STIFFNESS="${stiff}" GAP="${gap}" FRIC_COEF="${mu}" CNODE="${cnode}" XCOSINE="${cos[0]}" YCOSINE="${cos[1]}" ZCOSINE="${cos[2]}"/>`;
+const rowsOf=support=>[support.restraint,...(support.restraint.additionalRestraints??[])];
+const short=r=>[r.kind,r.frame,r.direction??'-',r.unilateral?'one-way':'two-way'].join(' ');
+const supported=(up,body,change=x=>x)=>read(change(file(NORTH_FOR[up],NODES,IN_FILE[up],{body})));
+
+test('twins: the same supports in a Y-up and a Z-up InputXML give the same rows',()=>{
+  // up, east, north, guide, line stop, anchor; the vertical is Y (2, 17) in one file and Z (3, 18) in the other
+  const want=['REST GLOBAL Z one-way','REST GLOBAL Z two-way','RESTRAINT GLOBAL X two-way','RESTRAINT GLOBAL Y two-way',
+    'GUIDE PIPE LATERAL two-way','LINESTOP PIPE AXIAL two-way','ANCHOR GLOBAL - two-way'];
+  for(const [up,types] of [['Y',[17,2,1,3,7,10,0]],['Z',[18,3,1,2,7,10,0]]]){
+    const doc=supported(up,types.map(t=>R('20.000000',t+'.000000')).join(''));
+    assert.equal(doc.supports.length,1);
+    assert.deepEqual(rowsOf(doc.supports[0]).map(short),want,up);
+    assert.deepEqual(problems(doc),[]);
+    assert.equal(doc.supports[0].restraints.length,7,'the source rows stay');
+  }
+});
+
+test('a support stands at its own node and names its pipe',()=>{
+  const doc=supported('Y',R(10,0)+R(20,17)+R('20.000000',7)+R(40,17)+R(99,17));
+  const at=Object.fromEntries(doc.supports.map(s=>[s.sourceNode,
+    doc.anchors.find(a=>a.id===s.supportAnchorId)?.point??null]));
+  assert.deepEqual(at,{10:{x:0,y:0,z:0},20:{x:1000,y:0,z:0},40:{x:1000,y:3000,z:2000},99:null});
+  assert.equal(new Set(doc.supports.map(s=>s.id)).size,4);
+  const by=node=>doc.supports.find(s=>s.sourceNode===node);
+  assert.deepEqual(by('10').hostCandidates,[{componentId:'IX-S3-E0',stationMm:0,confidence:'EXACT_SOURCE'}]);
+  assert.deepEqual(by('20').hostCandidates,[{componentId:'IX-S3-E0',stationMm:1000,confidence:'EXACT_SOURCE'}]);
+  assert.deepEqual([by('40').hostCandidates,by('99').hostCandidates],[[],[]],'a node of another element');
+  assert.deepEqual(doc.diagnostics.map(d=>[d.code,d.supportId]),[['INPUT_XML_RESTRAINT_NODE_NOT_PLACED',by('99').id]]);
+  assert.equal(doc.components[0].supportId,by('10').id);
+});
+
+test('past a bend, or without length, the direction of a guide is not known',()=>{
+  const bend=supported('Y',R(10,7)+R(20,7)+'<BEND RADIUS="152"/>');
+  assert.deepEqual(bend.supports.map(s=>s.hostCandidates[0].confidence),['EXACT_SOURCE','TOPOLOGY_INFERRED']);
+  assert.equal(problems(bend).length,1);
+  const flat=read(file(NORTH_FOR.Y,NODES,chain([[0,0,0],[0,0,0],[0,2000,0],[0,2000,-3000]]),{body:R(20,7)}));
+  assert.equal(flat.supports[0].hostCandidates[0].confidence,'TOPOLOGY_INFERRED');
+});
+
+test('gap, friction and stiffness arrive in mm and N/mm, and empty stays empty',()=>{
+  const cm=x=>x.replace('<UNITS>','<UNITS><TRANS_STIFF LABEL="N. / cm." FACTOR="1.751200"/>');
+  const mm=x=>x.replace('<UNITS>','<UNITS><TRANS_STIFF LABEL="N. / mm." FACTOR="0.175120"/>');
+  const body=R(20,17,{gap:'25.000000',mu:'0.300000',stiff:'5000'});
+  const values=doc=>rowsOf(doc.supports[0]).map(r=>[r.kind,r.gap,r.frictionCoefficient,r.stiffness]);
+  assert.deepEqual(values(supported('Y',body,cm)),[['REST',25,0.3,500]]);
+  assert.deepEqual(values(supported('Y',body,mm)),[['REST',25,0.3,5000]]);
+  assert.deepEqual(values(supported('Y',R(20,17,{gap:'0',stiff:'1751270000000'}))),[['REST',0,null,null]],'rigid');
+  assert.match(rowsOf(supported('Y',body).supports[0])[0].reason,/RESTRAINT_STIFFNESS_UNIT_UNKNOWN/);
+});
+
+test('what cannot be converted stays visible as a kind that every converter refuses',()=>{
+  const doc=supported('Y',R(20,17)+R(20,31)+R(20,-17)+R(20,17,{cnode:'3040.000000'})+R(20,17,{cos:[0,0.7,0.7]})+
+    R(20,17,{gap:'-5'})+R(20,17,{gap:'x'})+R(20,UNSET));
+  const rows=rowsOf(doc.supports[0]);
+  assert.deepEqual(rows.map(r=>r.kind),['REST',...Array(7).fill('NOT_CONVERTED')]);
+  assert.deepEqual(rows.slice(1).map(r=>r.reason.split(':')[0]),['RESTRAINT_TYPE_UNKNOWN','RESTRAINT_TYPE_UNKNOWN',
+    'RESTRAINT_CONNECTED','RESTRAINT_SKEWED_ONE_WAY','RESTRAINT_ROW_NOT_ALLOWED','RESTRAINT_ROW_NOT_ALLOWED','RESTRAINT_TYPE_UNKNOWN']);
+  for(const row of rows.slice(1))assert.throws(()=>ciiFromRow(row,'+Y'),{code:'RESTRAINT_NOT_CONVERTED'});
+  assert.deepEqual(doc.diagnostics.map(d=>d.code),['INPUT_XML_RESTRAINT_NOT_CONVERTED']);
+  assert.equal(rowsOf(supported('Y',R(20,17,{cnode:'0'})).supports[0])[0].kind,'REST','CNODE 0 is the ground');
+  assert.equal(short(rowsOf(supported('Y',R(20,UNSET,{tag:'HANGER'})).supports[0])[0]),'HANGER GLOBAL - two-way');
+});
+
+test("the debug export uses the CII's numbers; a file without an axis gets no rows",()=>{
+  const body=R(20,14)+R(20,8)+R(20,17);
+  const debug=file('NORTH_Y="1" NORTH_Z="0"',NODES,IN_FILE.Y,{body})
+    .replace('XML_TYPE="Input"','XML_TYPE="Input" SOURCE="XML-&gt;CII enriched InputXML debug export"');
+  assert.deepEqual(rowsOf(read(debug).supports[0]).map(short),
+    ['REST GLOBAL Z one-way','GUIDE PIPE LATERAL two-way','RESTRAINT GLOBAL Z- one-way']);
+  const silent=read(file('',NODES,IN_FILE.Y,{body:R(20,7)}));
+  assert.equal('restraint' in silent.supports[0],false);
+  assert.equal(silent.supports[0].restraints.length,1);
+});
+
+test('PSI116 supports: +Y, Z, and Y with 0,1,0 all mean up',()=>{
+  const restraint=(type,more='<Stiffness>1751270031350</Stiffness><Gap>0</Gap><Friction>0.3</Friction>',attrs='')=>
+    `<Restraint${attrs}><Type>${type}</Type>${more}</Restraint>`;
+  const cosY='<DirectionCosineX>0</DirectionCosineX><DirectionCosineY>1</DirectionCosineY><DirectionCosineZ>0</DirectionCosineZ>';
+  const psi=body=>{
+    const xml='<PipeStressExport xmlns="http://aveva.com/pipeStress116.xsd"><Pipe><Branch><Branchname>/B</Branchname>'+
+      '<Node><NodeNumber>10</NodeNumber><ComponentType>ATTA</ComponentType><Position>1 2 3</Position>'+body+'</Node></Branch></Pipe></PipeStressExport>';
+    return mapPsi116ToUxml(xml,{fileSha256:sha(xml)});
+  };
+  const up=psi(restraint('+Y')+restraint('Z')+restraint('Y',cosY)+restraint('ANC'));
+  assert.deepEqual(rowsOf(up.supports[0]).map(short),
+    ['REST GLOBAL Z one-way','REST GLOBAL Z two-way','REST GLOBAL Z two-way','ANCHOR GLOBAL - two-way']);
+  assert.deepEqual([up.supports[0].restraint.gap,up.supports[0].restraint.frictionCoefficient,up.supports[0].restraint.stiffness],[0,0.3,null]);
+  assert.deepEqual(problems(up),[]);
+  const zero='<Stiffness>0</Stiffness><Gap>0</Gap>';
+  const kept=psi(restraint('LIM',zero)+restraint('LIM',zero,' source="line list"')+restraint('LIM','<Gap>3</Gap>')+restraint('Z','<Stiffness>7</Stiffness>')+restraint('14'));
+  assert.deepEqual(rowsOf(kept.supports[0]).map(r=>r.reason?.split(':')[0]??short(r)),['RESTRAINT_EMPTY','LINESTOP PIPE AXIAL two-way',
+    'LINESTOP PIPE AXIAL two-way','RESTRAINT_STIFFNESS_UNIT_UNKNOWN','RESTRAINT_TYPE_UNKNOWN']);
+  assert.equal(problems(kept).length,1,'a node record is no pipe, so the direction of a line stop stays open');
+});
+
+test('a guide read from an InputXML holds its pipe level and square to it',()=>{
+  const doc=supported('Z',R(20,7)),s=doc.supports[0],host=doc.components.find(c=>c.id===s.hostCandidates[0].componentId);
+  const [a,b]=host.anchorIds.map(id=>doc.anchors.find(x=>x.id===id).point);
+  const held=directionsHeld(s.restraint,{x:b.x-a.x,y:b.y-a.y,z:b.z-a.z});
+  assert.deepEqual(held.map(v=>[v.x,v.y,v.z].map(n=>Math.abs(Math.round(n)))),[[0,1,0]]);
 });

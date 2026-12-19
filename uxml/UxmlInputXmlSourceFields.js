@@ -122,31 +122,36 @@ const isXmlToCiiDebugExport=(root,model)=>
  * Which way is up in an InputXML: from NORTH_X/Y/Z, else from its one-way rests.
  * Reads only tags that the structural scanner admits, and only restraints with a node.
  * @param {string} xmlText
- * @returns {{up:'+Y'|'+Z',plantNorth:string|null,problem:string|null}} problem: a code of
- *   INPUT_XML_AXES_CODES when the file must not get a header.axes. Without a stated axis,
- *   up is the old assumption (Y up).
+ * @returns {{up:'+Y'|'+Z',plantNorth:string|null,problem:string|null,restraints:object}}
+ *   problem: a code of INPUT_XML_AXES_CODES when the file must not get a header.axes.
+ *   Without a stated axis, up is the old assumption (Y up). restraints: whose type numbers
+ *   the file uses, and its stiffness unit in N/mm (null: not known).
  */
 export function inputXmlSourceAxes(xmlText){
-  let root={},model={},length=null;
+  let root={},model={},length=null,stiff=null;
   const types=[];
   const admitted=scanOriginalInputXmlStructure(String(xmlText??''),{onTag(name,raw,frames){
     if(!frames.length)root=attributesOf(raw);
     else if(name==='PIPINGMODEL')model=attributesOf(raw);
     else if(name==='LENGTH'&&frames.at(-1).name==='UNITS')length=attributesOf(raw);
+    else if(name==='TRANS_STIFF'&&frames.at(-1).name==='UNITS')stiff=attributesOf(raw);
     else if(name==='RESTRAINT'&&frames[2]?.name==='PIPINGELEMENT'){
       const {NODE,TYPE}=attributesOf(raw);
       if(statedNumber(NODE)!==null)types.push(statedNumber(TYPE));
     }
   }});
-  if(!admitted)return {up:'+Y',plantNorth:null,problem:INPUT_XML_AXES_CODES.UP};
+  const restraints={numbering:'INPUT_XML',
+    stiffnessPerMm:{'N/MM':1,'N/CM':0.1}[(stiff?.LABEL??'').replace(/[\s.]/g,'').toUpperCase()]??null};
+  if(!admitted)return {up:'+Y',plantNorth:null,problem:INPUT_XML_AXES_CODES.UP,restraints};
   const unitProblem=length&&!/^\s*mm\.?\s*$/i.test(length.LABEL??'')?INPUT_XML_AXES_CODES.UNIT:null;
-  if(isXmlToCiiDebugExport(root,model))return {up:'+Y',plantNorth:'-Z',problem:unitProblem};
+  if(isXmlToCiiDebugExport(root,model))
+    return {up:'+Y',plantNorth:'-Z',problem:unitProblem,restraints:{...restraints,numbering:'CII'}};
   const north={x:statedNumber(model.NORTH_X),y:statedNumber(model.NORTH_Y),z:statedNumber(model.NORTH_Z)};
   const up=inputXmlUp(north,types),size=Math.hypot(north.x,north.y,north.z);
   const along=Object.keys(north).find(k=>Math.abs(north[k])>0.9999*size);
   return {up:up??'+Y',
     plantNorth:along&&size>0?(north[along]<0?'-':'+')+along.toUpperCase():null,
-    problem:up?unitProblem:INPUT_XML_AXES_CODES.UP};
+    problem:up?unitProblem:INPUT_XML_AXES_CODES.UP,restraints};
 }
 /** The axis a strict document was turned from: its transform says so, also without header.axes. */
 export const strictDocumentUp=doc=>doc?.coordinateFrame?.transform==='(X,Y,Z)'?'+Z':'+Y';

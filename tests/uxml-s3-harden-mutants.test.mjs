@@ -11,7 +11,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const structure='uxml/UxmlInputXmlSourceStructure.js',strict='uxml/UxmlInputXmlSchemaMapper.js';
 const files=[
   structure,strict,'uxml/UxmlInputXmlSourceFields.js','uxml/UxmlConstants.js','uxml/UxmlTypes.js',
-  'uxml/UxmlValidationGate.js','uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
+  'uxml/UxmlValidationGate.js','uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
   'utils/line-no-metadata.js','docs/GREInputxml.xml','docs/PLB314Inputxml.xml',
   'tests/uxml-s3-harden-source-structure.test.mjs',
 ];

@@ -13,7 +13,7 @@ const fixtures=[
   target,'uxml/UxmlCategorizedProjectionMap.js','uxml/UxmlCategorizedInputXmlSchemaMapper.js',
   'uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js','uxml/UxmlInputXmlSourceStructure.js',
   'uxml/UxmlConstants.js','uxml/UxmlTypes.js','uxml/UxmlValidationGate.js',
-  'uxml/axes/uxml-axes.mjs','uxml/UxmlInputXmlDeltaGraph.js',
+  'uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
   'xml-compare/CategorizedInputXmlConverter.js',
   'xml-compare/XmlCompareCoordinateSideload.js',
   'xml-compare/XmlCompareCoordinateDiagnostics.js',

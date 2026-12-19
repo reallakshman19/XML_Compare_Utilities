@@ -16,6 +16,7 @@ import {
 } from './UxmlTypes.js';
 import {validateUxmlDocument} from './UxmlValidationGate.js';
 import {axesBlock} from './axes/uxml-axes.mjs';
+import {psi116SupportRow, supportRestraint} from './UxmlSupportRows.js';
 
 export const UXML_PSI116_MAPPER_SCHEMA = 'uxml-psi116-source-reader/v1';
 const VERIFIED_NAMESPACES = new Set([
@@ -332,6 +333,10 @@ export function mapPsi116ToUxml(xmlText, {fileSha256} = {}) {
           supportAnchorId: component.anchorIds[0] || '',
           restraints: [{sourceRefs: [{...rawRef}], present: true,
             status: 'DETAILS_RAW_XML_ONLY'}],
+          // A record is a node, not a pipe: no host, so a guide's direction stays open.
+          restraint: supportRestraint(direct(node, 'Restraint').map(row => psi116SupportRow(
+            Object.fromEntries(row.children.map(child => [local(child), textOf(row, local(child))])),
+            row.attributes))),
         }));
         component.supportId = supportId;
       }

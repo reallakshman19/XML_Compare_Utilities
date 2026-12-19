@@ -23,7 +23,7 @@ const FILES = [
   'uxml/UxmlTypes.js',
   'uxml/UxmlProfileDetector.js',
   'uxml/UxmlValidationGate.js',
-  'uxml/UxmlPsi116SchemaMapper.js', 'uxml/axes/uxml-axes.mjs',
+  'uxml/UxmlPsi116SchemaMapper.js', 'uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js',
   'tools/psi116-to-uxml.mjs',
   'tests/uxml-psi116-s1.test.mjs',
 ];
