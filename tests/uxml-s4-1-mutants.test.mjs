@@ -11,7 +11,7 @@ const source=fileURLToPath(new URL('../',import.meta.url));
 const mapper='uxml/UxmlCategorizedInputXmlSchemaMapper.js';
 const files=[
  mapper,'uxml/UxmlInputXmlSourceStructure.js','uxml/UxmlConstants.js','uxml/UxmlTypes.js','uxml/UxmlValidationGate.js',
- 'uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js','uxml/UxmlInputXmlDeltaGraph.js',
+ 'uxml/UxmlInputXmlSchemaMapper.js','uxml/UxmlInputXmlSourceFields.js','uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
  'utils/line-no-metadata.js',
  'docs/PLB314Inputxml.xml','docs/GREInputxml.xml',
  'xml-compare/CategorizedInputXmlConverter.js',
@@ -22,7 +22,7 @@ const files=[
 function kill({name,old,replacement,edits,pattern,target=mapper}){
   const dir=mkdtempSync(join(tmpdir(),'uxml-s4-1-mutant-'));
   try{
-    for(const folder of ['uxml','xml-compare','tests','utils','docs'])mkdirSync(join(dir,folder));
+    for(const folder of ['uxml','uxml/axes','xml-compare','tests','utils','docs'])mkdirSync(join(dir,folder));
     for(const file of files){
       const dest=join(dir,file);
       copyFileSync(join(source,file),dest);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cpSync,readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const modulePath='uxml/UxmlInputXmlSameRunCoincidence.js';
 const dependencies=[
-  modulePath,'uxml/UxmlInputXmlDeltaGraph.js',
+  modulePath,'uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
   'uxml/UxmlInputXmlSourceFields.js','uxml/UxmlInputXmlSourceStructure.js',
   'tests/uxml-edit-ops-b3-fixtures.mjs','tests/uxml-edit-ops-b3-probe.mjs',
 ];
@@ -65,7 +65,7 @@ for(const guard of guards){
     const temp=mkdtempSync(join(tmpdir(),'uxml-b3-'));
     try{
       for(const file of dependencies){
-        mkdirSync(join(temp,file.split('/')[0]),{recursive:true});
+        mkdirSync(dirname(join(temp,file)),{recursive:true});
         cpSync(join(root,file),join(temp,file));
       }
       writeFileSync(join(temp,'package.json'),'{"type":"module"}\n');

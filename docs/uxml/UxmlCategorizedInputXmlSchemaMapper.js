@@ -253,7 +253,7 @@ export async function mapCategorizedInputXmlToUxml(categorizedText,options={}){
   let s3Agreement;
   try {
     const strict=mapCaesarInputXmlToUxmlStrict(supplied.text,{fileSha256:measured});
-    s3Agreement={ok:true,keys:strict.components.map(c=>c.sourceRefs?.[0]?.recordKey)};
+    s3Agreement={ok:true,axes:strict.header?.axes,keys:strict.components.map(c=>c.sourceRefs?.[0]?.recordKey)};
   } catch(error) {
     s3Agreement={ok:false,s3Code:String(error?.message||'INPUT_XML_UNKNOWN_REFUSAL').split(':')[0]};
   }
@@ -330,7 +330,8 @@ export async function mapCategorizedInputXmlToUxml(categorizedText,options={}){
 
   const doc=createUxmlDocument({
     header:createUxmlHeader({createdBy:'UXML-S4.1',
-      notes:'Read-only original-bound Categorized evidence; no writer or join authority'}),
+      notes:'Read-only original-bound Categorized evidence; no writer or join authority',
+      ...(s3Agreement.axes&&{axes:s3Agreement.axes})}),
     sources:[createUxmlSource({id:'INPUT_XML-ORIGINAL',format:SOURCE_FORMATS.INPUT_XML,
       hash:measured,sourceText:supplied.text,role:'ORIGINAL_SOURCE'})],
     categorized:{readerSchema:UXML_CATEGORIZED_INPUTXML_READER_SCHEMA,

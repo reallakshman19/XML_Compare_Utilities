@@ -9,8 +9,10 @@
  * slices are recorded only at actual tags in the XML tree, never regex hits
  * inside comments, processing instructions, CDATA, DOCTYPE, or attribute text.
  * This scanner intentionally has no entity expansion, DTD processing or writer.
+ * onTag(name, raw, frames) is called for every real opening tag; frames are its
+ * open parents. Use what it collected only when the result is not null.
  */
-export function scanOriginalInputXmlStructure(text,{recordsOnlyModel=false}={}){
+export function scanOriginalInputXmlStructure(text,{recordsOnlyModel=false,onTag}={}){
   // Strict S3 and S4.1 both use the default that admits legitimate non-row
   // model children such as CAESAR II <UNITS>. An optional recordsOnlyModel
   // mode remains for explicit restrictive callers. Neither mode relaxes
@@ -123,6 +125,7 @@ export function scanOriginalInputXmlStructure(text,{recordsOnlyModel=false}={}){
     const tag=tagOpen(open);
     if(!tag)return null;
     const {name,selfClosing,end}=tag;
+    onTag?.(name,tag.raw,frames);
     if(!frames.length){
       // MUTATION_GUARD_SINGLE_ROOT
       if(name!=='CAESARII'||rootCount||rootClosed||selfClosing)return null;

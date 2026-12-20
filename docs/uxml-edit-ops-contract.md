@@ -162,7 +162,8 @@ the new bytes only on success after its own authorized transaction check.
    numeric self-loop before publishing candidate.
 6. Require every original A/B endpoint occurrence to have a globally
    anchored S3 solved point **and** all literal complete FROM/TO absolute
-   anchors transformed (X,-Z,Y). For every unordered pair of these
+   anchors turned from the file's vertical axis ((X,-Z,Y) for Y up,
+   (X,Y,Z) for Z up). For every unordered pair of these
    witnesses (within A, within B, across A/B), require distance <=
    **INPUTXML_DELTA_TOLERANCE = 0.001 mm**, unchanged. Never compare
    unanchored/delta-only local frames, first-to-all only, centroids, or

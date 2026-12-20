@@ -87,7 +87,7 @@ test('legacy mapper remains opt-out and continues existing sourceRef string cont
 test('CLI hashes exact BOM+CRLF bytes and validates every source port',()=>{
   const root=mkdtempSync(join(tmpdir(),'uxml-s3-strict-'));
   try{
-    const xml='\uFEFF'+fixture().replace(/></g,'>\r\n<');
+    const xml='\uFEFF'+fixture().replace('LINE_ID="L-1"','LINE_ID="L-1" NORTH_Z="-1"').replace(/></g,'>\r\n<');
     const file=join(root,'inputxml.xml');writeFileSync(file,Buffer.from(xml,'utf8'));
     const run=spawnSync(process.execPath,['tools/inputxml-to-uxml.mjs',file],
       {cwd:new URL('../',import.meta.url),encoding:'utf8'});

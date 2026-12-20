@@ -49,7 +49,9 @@ import {
 import {validateUxmlDocument} from './UxmlValidationGate.js';
 import {solveCaesarInputXmlRuns,INPUTXML_HUB_FRAME,INPUTXML_SOURCE_FRAME} from './UxmlInputXmlDeltaGraph.js';
 import {scanOriginalInputXmlStructure} from './UxmlInputXmlSourceStructure.js';
-import {sourceFieldValue} from './UxmlInputXmlSourceFields.js';
+import {sourceFieldValue,inputXmlSourceAxes,INPUT_XML_AXES_CODES} from './UxmlInputXmlSourceFields.js';
+import {axesBlock,MAPS} from './axes/uxml-axes.mjs';
+import {inputXmlSupportRow,supportRestraint} from './UxmlSupportRows.js';
 
 import {
   LINE_NO_METADATA_KEYS,
@@ -1617,6 +1619,12 @@ export const mapInputXmlSchemaToUxml = mapInputXmlToUxml;
  * :T{URL-encoded TO_NODE}. A future writer must re-read the ORIGINAL file,
  * recompute its SHA, locate ordinal, compare both node identifiers and refuse
  * any mismatch. UXML is never a reconstituted InputXML writer.
+ *
+ * Axes: NORTH (else the one-way rests) says which axis is up. header.axes states
+ * it (contract uxml-axes/1). A file that does not say is read as Y up, as before.
+ * Such a file, and one whose lengths are not mm, gets NO header.axes and a named
+ * warning in diagnostics: edits to the original bytes still work, and every reader
+ * of the contract refuses the document (AXES_MISSING_INPUTXML).
  */
 export const UXML_INPUTXML_S3_RECORD_SCHEMA = 'uxml-caesar-inputxml-source-reader/v1';
 const INPUTXML_POINT_FIELDS = Object.freeze([
@@ -1665,6 +1673,29 @@ function strictRawTagIdentity(tag, index) {
       ':T' + encodeURIComponent(toNode),
   };
 }
+/** 20, "20" and "20.000000" name the same node. */
+const restraintNode=value=>{
+  const text=String(value??'').trim(),n=Number(text);
+  return text&&Number.isFinite(n)?String(n):text;
+};
+/** Places supports on nodes of other elements, and names what could not be read. */
+function finishSupports(doc){
+  const warn=(support,code,message)=>doc.diagnostics.push(createUxmlDiagnostic({
+    id:'IX-S3-SUPPORT-'+(doc.diagnostics.length+1),severity:'WARNING',code,message,
+    supportId:support.id,componentId:support.componentId,sourceId:'INPUT_XML-SOURCE'}));
+  for(const support of doc.supports){
+    if(!support.supportAnchorId){
+      const anchor=doc.anchors.find(a=>restraintNode(a.nodeNumber)===support.sourceNode);
+      if(anchor)support.supportAnchorId=anchor.id;
+      else warn(support,'INPUT_XML_RESTRAINT_NODE_NOT_PLACED',
+        'Node '+support.sourceNode+' is not the end of any element, so its support has no position');
+    }
+    const rows=support.restraint?[support.restraint,...(support.restraint.additionalRestraints||[])]:[];
+    const open=rows.filter(row=>row.kind==='NOT_CONVERTED').map(row=>row.reason);
+    if(open.length)warn(support,'INPUT_XML_RESTRAINT_NOT_CONVERTED',
+      'Node '+support.sourceNode+': '+open.join('; '));
+  }
+}
 export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
   const text = String(xmlText ?? '');
   if (!/^[a-f0-9]{64}$/i.test(String(fileSha256 || ''))) {
@@ -1698,11 +1729,14 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
     throw new Error('INPUT_XML_SOURCE_ORDINAL_AMBIGUOUS');
   if (!tags.length) throw new Error('INPUT_XML_PIPINGELEMENT_REQUIRED');
   const digest = String(fileSha256).toLowerCase();
+  const {up,plantNorth,problem,restraints:restraintRules}=inputXmlSourceAxes(text);
+  const frameTransform='('+MAPS[up]+')';
   const graph=solveCaesarInputXmlRuns(tags.map((tag,index)=>({
-    index,attrs:tag.attrs||{...tag},...strictRawTagIdentity(tag,index)})));
+    index,attrs:tag.attrs||{...tag},...strictRawTagIdentity(tag,index)})),up);
   const doc = createUxmlDocument({
     header: createUxmlHeader({createdBy: 'UXML-S3/InputXML',
-      notes: 'Read-only delta graph in explicit run-local coordinate frames; PATCH original source only'}),
+      notes: 'Read-only delta graph in explicit run-local coordinate frames; PATCH original source only',
+      ...(!problem&&{axes:axesBlock('InputXML',up,plantNorth)})}),
     sources: [createUxmlSource({id: 'INPUT_XML-SOURCE', format: SOURCE_FORMATS.INPUT_XML,
       name: 'source-input.xml', hash: digest, sourceText: text})],
     inputXml: {
@@ -1713,12 +1747,18 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
       coordinateAuthority: 'ANCHORED_OR_UNANCHORED_DELTA_GRAPH',
       sourceFrame:INPUTXML_SOURCE_FRAME,
       hubFrame:INPUTXML_HUB_FRAME,
-      frameTransform:'(X,-Z,Y)',
+      frameTransform,
       runs:graph.runs,
       crossUnanchoredRunPolicy:'REFUSE_CROSS_RUN_GAP_PROXIMITY_JOIN',
       writerPolicy: 'PATCH_ORIGINAL_BYTES_BY_EXACT_SOURCE_REF_ONLY',
     },
   });
+  if(problem)doc.diagnostics.push(createUxmlDiagnostic({
+    id:'IX-S3-AXES',severity:'WARNING',code:problem,sourceId:'INPUT_XML-SOURCE',
+    message:problem===INPUT_XML_AXES_CODES.UNIT
+      ?'The InputXML lengths are not in mm and are not converted, so the document has no header.axes'
+      :'The InputXML does not say which way is up (no usable NORTH_X/Y/Z or one-way rests); read as Y up, so the document has no header.axes',
+  }));
   const lineAttr = firstElementAttrs(text, 'PIPINGMODEL');
   const line = lineNoFromAttributes(lineAttr) || 'CAESAR-INPUTXML';
   const pipelineId = ensurePipeline(doc, line, line, lineAttr);
@@ -1740,7 +1780,7 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
         sourceField:'PIPINGELEMENT@'+field};
   };
   doc.coordinateFrame={source:INPUTXML_SOURCE_FRAME,hub:INPUTXML_HUB_FRAME,
-    transform:'(X,-Z,Y)',unit:'mm',runCount:graph.runs.length,
+    transform:frameTransform,unit:'mm',runCount:graph.runs.length,
     unanchoredRunCount:graph.runs.filter(r=>!r.anchored).length};
   for (const [index, tag] of tags.entries()) {
     const attrs = tag.attrs || {};
@@ -1831,12 +1871,28 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
         bore:outsideDiameter}));
       component.segmentIds.push(id);
     }
-    if (restraintRows.length) {
-      const id = componentId + ':RESTRAINT';
+    // One support per node: a restraint can sit on either end, or on a node elsewhere.
+    const byNode=new Map();
+    for(const row of restraintRows){
+      const node=restraintNode(attrValue(row.attributes,'NODE'));
+      byNode.set(node,[...(byNode.get(node)||[]),row]);
+    }
+    for(const [node,rows] of byNode){
+      const id=componentId+':RESTRAINT'+(component.supportId?':'+node:'');
+      const end=[fromNode,toNode].findIndex(n=>restraintNode(n)===node);
+      const length=Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
+      // The pipe gives a guide or line stop its direction. Past a bend, or on an element
+      // without length, that direction is not known, so the host is not marked certain.
+      const certain=length>0&&!(end===1&&(bendEvidence||['BEND','ELBOW'].includes(canonicalType)));
       doc.supports.push(createUxmlSupport({id,componentId,
-        type:'INPUT_XML_SOURCE_RESTRAINTS',supportAnchorId:component.anchorIds[1],
-        restraints:restraintRows.map(row=>({...row,sourceRefs:[{...ref}]}))}));
-      component.supportId = id;
+        type:'INPUT_XML_SOURCE_RESTRAINTS',
+        supportAnchorId:end<0?'':component.anchorIds[end],sourceNode:node,
+        hostCandidates:end<0?[]:[{componentId,stationMm:end?length:0,
+          confidence:certain?CONFIDENCE_LEVELS.EXACT_SOURCE:CONFIDENCE_LEVELS.TOPOLOGY_INFERRED}],
+        restraints:rows.map(row=>({...row,sourceRefs:[{...ref}]})),
+        // Without a known axis the letters would be a guess; the source rows stay.
+        ...(!problem&&{restraint:supportRestraint(rows.map(row=>inputXmlSupportRow(row,{up,...restraintRules})))})}));
+      component.supportId ||= id;
     }
     const path = '/CAESARII/PIPINGMODEL/PIPINGELEMENT[' + index + ']';
     for (const [key,value] of Object.entries(attrs)) {
@@ -1856,6 +1912,7 @@ export function mapCaesarInputXmlToUxmlStrict(xmlText, {fileSha256} = {}) {
       }
     }
   }
+  finishSupports(doc);
   for (const root of ['CAESARII','PIPINGMODEL']) {
     const attrs = firstElementAttrs(text, root);
     for (const [key,val] of Object.entries(attrs)) {

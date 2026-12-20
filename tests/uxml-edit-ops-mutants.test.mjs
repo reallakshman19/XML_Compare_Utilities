@@ -77,7 +77,7 @@ const specs=[
       [VERIFY,'for(let i=0;i<points.length;i++)','for(let i=0;i<0;i++)'],
     ],pattern:'IR B4/F6 all pairs 0.0018 spread refuses anchored alias LF'},
   {name:'RAW_ABSOLUTE_WITNESS',file:WRITER,
-    from:'points.push({x:Number(fields[0]),y:-Number(fields[2]),z:Number(fields[1])});',
+    from:'points.push(toStored({x:Number(fields[0]),y:Number(fields[1]),\n        z:Number(fields[2])},strictDocumentUp(doc)));',
     to:'void fields;',
     pattern:'IR B5 raw absolute witness independently falsifies a S3-solved first-point equivalence'},
   {name:'WHOLE_NUMERIC_REREAD',file:WRITER,

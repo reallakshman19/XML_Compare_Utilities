@@ -11,14 +11,14 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const structure='uxml/UxmlInputXmlSourceStructure.js',strict='uxml/UxmlInputXmlSchemaMapper.js';
 const files=[
   structure,strict,'uxml/UxmlInputXmlSourceFields.js','uxml/UxmlConstants.js','uxml/UxmlTypes.js',
-  'uxml/UxmlValidationGate.js','uxml/UxmlInputXmlDeltaGraph.js',
+  'uxml/UxmlValidationGate.js','uxml/axes/uxml-axes.mjs','uxml/UxmlSupportRows.js','uxml/UxmlInputXmlDeltaGraph.js',
   'utils/line-no-metadata.js','docs/GREInputxml.xml','docs/PLB314Inputxml.xml',
   'tests/uxml-s3-harden-source-structure.test.mjs',
 ];
 function kill({name,target=structure,old,replacement,edits,pattern}){
   const dir=mkdtempSync(join(tmpdir(),'uxml-s3-source-mutant-'));
   try{
-    for(const folder of ['uxml','utils','docs','tests'])mkdirSync(join(dir,folder));
+    for(const folder of ['uxml','uxml/axes','utils','docs','tests'])mkdirSync(join(dir,folder));
     for(const path of files){
       const dst=join(dir,path);
       copyFileSync(join(root,path),dst);

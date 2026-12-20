@@ -244,20 +244,20 @@ const specs=[
   },
   {
     id:'Z2_DROP_Y_TERM',file:WRITE,
-    old:'(to.z-from.z-delta.y)*mmPerNative,',
+    old:'(to.z-from.z-delta.z)*mmPerNative,',
     new:'0,',
     name:'Z2 no-literal near-sentinel DELTA_Y refuses named disagreement',
   },
   {
     id:'Z2_DROP_Z_TERM',file:WRITE,
-    old:'(to.y-from.y+delta.z)*mmPerNative,',
+    old:'(to.y-from.y-delta.y)*mmPerNative,',
     new:'0,',
     name:'Z2 no-literal near-sentinel DELTA_Z refuses named disagreement',
   },
   {
     id:'Z2_SWAP_YZ',file:WRITE,
-    old:'(to.z-from.z-delta.y)*mmPerNative,',
-    new:'(to.z-from.z-delta.z)*mmPerNative,',
+    old:'(to.z-from.z-delta.z)*mmPerNative,',
+    new:'(to.z-from.z-delta.y)*mmPerNative,',
     name:'Z2 honest nonzero Y and Z unanchored segment accepts',
   },
   {
@@ -310,7 +310,7 @@ const specs=[
   },
   {
     id:'B4_F5_SHARED_FRAME_HYPOT',file:WRITE,
-    old:'(to.z-from.z-delta.y)*mmPerNative,',
+    old:'(to.z-from.z-delta.z)*mmPerNative,',
     new:'0,',
     name:'B4 F1 shared frame-mapped hypot enforces both exact boundaries',
   },

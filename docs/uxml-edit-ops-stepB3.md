@@ -47,7 +47,7 @@ tolerance, TopoFix transaction authority, or CAESAR II writer is changed.
    `FROM_X/Y/Z` and `TO_X/Y/Z` absolute anchors. On a consistent connected
    run, those anchors only translate the solved node positions together:
    relative distances and edge residuals cannot change; inconsistent anchors
-   can refuse. Mapping is still CAESAR to hub `(X,-Z,Y)`; 0.001 mm is unchanged.
+   can refuse. Mapping follows the file's vertical axis: `(X,-Z,Y)` for Y up, `(X,Y,Z)` for Z up; 0.001 mm is unchanged.
 5. Require both distinct node identities to exist in **one connected run**.
    Record all original endpoint occurrences with their physical recordKey,
    endpoint, relative hub-frame coordinate and run. For each original edge

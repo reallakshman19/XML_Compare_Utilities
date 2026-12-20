@@ -15,6 +15,8 @@ import {
   createUxmlSupport, createUxmlTopologyHint, createUxmlLoss,
 } from './UxmlTypes.js';
 import {validateUxmlDocument} from './UxmlValidationGate.js';
+import {axesBlock} from './axes/uxml-axes.mjs';
+import {psi116SupportRow, supportRestraint} from './UxmlSupportRows.js';
 
 export const UXML_PSI116_MAPPER_SCHEMA = 'uxml-psi116-source-reader/v1';
 const VERIFIED_NAMESPACES = new Set([
@@ -237,7 +239,8 @@ export function mapPsi116ToUxml(xmlText, {fileSha256} = {}) {
 
   const sha256 = String(fileSha256).toLowerCase();
   const doc = createUxmlDocument({
-    header: createUxmlHeader({createdBy: 'UXML-S1/PSI116', notes: 'Read-only; patch original via sourceRefs, never rebuild.'}),
+    header: createUxmlHeader({createdBy: 'UXML-S1/PSI116', notes: 'Read-only; patch original via sourceRefs, never rebuild.',
+      axes: axesBlock('PSI116 XML', '+Z')}), // <Position> is always Z up
     sources: [createUxmlSource({
       id: 'PSI116-SOURCE', format: SOURCE_FORMATS.PSI116,
       name: 'original-psi116.xml', hash: sha256,
@@ -330,6 +333,10 @@ export function mapPsi116ToUxml(xmlText, {fileSha256} = {}) {
           supportAnchorId: component.anchorIds[0] || '',
           restraints: [{sourceRefs: [{...rawRef}], present: true,
             status: 'DETAILS_RAW_XML_ONLY'}],
+          // A record is a node, not a pipe: no host, so a guide's direction stays open.
+          restraint: supportRestraint(direct(node, 'Restraint').map(row => psi116SupportRow(
+            Object.fromEntries(row.children.map(child => [local(child), textOf(row, local(child))])),
+            row.attributes))),
         }));
         component.supportId = supportId;
       }

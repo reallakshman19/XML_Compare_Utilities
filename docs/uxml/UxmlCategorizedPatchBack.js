@@ -34,6 +34,7 @@ export const UXML_CATEGORIZED_PATCH_REFUSALS=Object.freeze({
   OMITTED:'S42_SOURCE_ATTRIBUTE_OMITTED_OR_DERIVED',
   GRAPH:'S42_SOURCE_GRAPH_CONFLICT',
   S41_BINDING:'S42_S41_SOURCE_BINDING_REFUSED',
+  AXES:'S42_VERTICAL_AXIS_WOULD_CHANGE',
 });
 const fail=(code,refusals=[])=>({ok:false,code,bytes:null,refusals});
 const encoder=new TextEncoder();
@@ -41,6 +42,7 @@ const utf8=(value)=>encoder.encode(value);
 const hex=(bytes)=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const sha=async(bytes)=>hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)));
 const clean=(x)=>String(x??'').trim();
+const axesText=(doc)=>JSON.stringify(doc.header?.axes??null);
 const refKeys=(doc)=>doc.components.map(c=>c.sourceRefs?.[0]?.recordKey);
 const equalArray=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 export const s42StrictS3KeysEqual=(before,after)=>equalArray(refKeys(before),refKeys(after));
@@ -471,6 +473,8 @@ async function patchOriginalFromCategorizedSlice1(originalText,baselineCategoriz
     newStrict=mapCaesarInputXmlToUxmlStrict(patched,{fileSha256:patchedHash});
   }catch{return fail(R.PARITY);}
   if(!s42StrictS3KeysEqual(oldStrict,newStrict))return fail(R.PARITY);
+  // With north on X the restraint types say which way is up: an edit of one must not turn the model.
+  if(axesText(oldStrict)!==axesText(newStrict))return fail(R.AXES);
   // MUTATION_GUARD_PARITY_CONVERTER: an edited derived/line field is not
   // an authorized source edit. Compare the ENTIRE canonical S4.0 output.
   let regenerated;

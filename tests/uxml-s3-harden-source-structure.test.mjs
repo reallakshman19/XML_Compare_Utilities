@@ -144,7 +144,9 @@ test('S3 output-identity: accepted fixture JSON bytes exactly equal pinned merge
     {cwd:new URL('../',import.meta.url),encoding:'utf8'});
   const mapperUrl=new URL('../uxml/UxmlInputXmlSchemaMapper.js',import.meta.url);
   const baseline=oldSource.replace(/from\s+(['"])(\.{1,2}\/[^'"]+)\1/g,
-    (_,quote,relative)=>'from '+quote+new URL(relative,mapperUrl).href+quote);
+    (_,quote,relative)=>'from '+quote+new URL(relative,mapperUrl).href+quote)
+    // The pinned reader knew only Y up; the graph now asks for the axis.
+    .replace('...strictRawTagIdentity(tag,index)})));','...strictRawTagIdentity(tag,index)})),"+Y");');
   const oldModule=await import('data:text/javascript;base64,'+
     Buffer.from(baseline,'utf8').toString('base64'));
   const fixtures=[
@@ -169,6 +171,14 @@ test('S3 output-identity: accepted fixture JSON bytes exactly equal pinned merge
     assert(scan(src),label+' structurally admitted');
     const oldDoc=oldModule.mapCaesarInputXmlToUxmlStrict(src,{fileSha256:sha(src)});
     const newDoc=strict(src,{fileSha256:sha(src)});
+    // Contract uxml-axes/1 adds header.axes, named warnings (IX-S3-...) and the rows of
+    // each support, one support per node. Every source restraint must still be there,
+    // and nothing else may differ; all samples are Y up.
+    const sourceRows=doc=>doc.supports.flatMap(s=>s.restraints.map(r=>s.componentId+JSON.stringify(r))).sort();
+    assert.deepEqual(sourceRows(newDoc),sourceRows(oldDoc),label+' source restraints');
+    delete newDoc.header.axes;
+    newDoc.supports=oldDoc.supports=[];
+    newDoc.diagnostics=newDoc.diagnostics.filter(d=>!d.id.startsWith('IX-S3-'));
     const a=Buffer.from(JSON.stringify(oldDoc),'utf8');
     const b=Buffer.from(JSON.stringify(newDoc),'utf8');
     assert.deepEqual(b,a,label+' entire S3 output JSON bytes must be identical');

@@ -3,6 +3,8 @@
  * Strict-S3 and original-byte patcher use one normalized field lookup.
  * Keep raw, XML-decoded, numeric identifiers distinct with original spans.
  */
+import {inputXmlUp} from './axes/uxml-axes.mjs';
+import {scanOriginalInputXmlStructure} from './UxmlInputXmlSourceStructure.js';
 export const INPUT_XML_SOURCE_FIELD_SCHEMA='input-xml-source-field/v1';
 const MAX_DECIMAL=128;
 const MAX_POWER=128;
@@ -100,8 +102,65 @@ export function readInputXmlSourceField(attributes,name,{node=false,sentinel=fal
     byteRange:selected.byteRange??null,quote:selected.quote??null,
   };
 }
-/** CAESAR input-frame original X/Y/Z => hub (X,-Z,Y), never delta-origin. */
-export function absoluteInputXmlSourceWitness(attributes,endpoint){
+const attributesOf=raw=>Object.fromEntries(
+  [...raw.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)]
+    .map(m=>[m[1].toUpperCase(),m[2]??m[3]]));
+const statedNumber=text=>{
+  const n=Number(text);
+  return String(text??'').trim()===''||!Number.isFinite(n)||Math.abs(n+1.0101)<1e-5?null:n;
+};
+/** Why a document gets no header.axes. The reader also puts the code in doc.diagnostics. */
+export const INPUT_XML_AXES_CODES=Object.freeze({
+  UP:'INPUT_XML_AXES_UP_NOT_STATED',UNIT:'INPUT_XML_AXES_LENGTH_NOT_MM',
+});
+// converters/scripts/xml_to_inputxml_debug.py writes Y-up deltas under a header that says
+// north is Y. Other files can carry the same SOURCE text, so its header must match too.
+const isXmlToCiiDebugExport=(root,model)=>
+  /^XML-(?:>|&gt;)CII enriched InputXML debug export$/.test(root.SOURCE??'')&&
+  !('NORTH_X' in model)&&statedNumber(model.NORTH_Y)===1&&statedNumber(model.NORTH_Z)===0;
+/**
+ * Which way is up in an InputXML: from NORTH_X/Y/Z, else from its one-way rests.
+ * Reads only tags that the structural scanner admits, and only restraints with a node.
+ * @param {string} xmlText
+ * @returns {{up:'+Y'|'+Z',plantNorth:string|null,problem:string|null,restraints:object}}
+ *   problem: a code of INPUT_XML_AXES_CODES when the file must not get a header.axes.
+ *   Without a stated axis, up is the old assumption (Y up). restraints: whose type numbers
+ *   the file uses, and its stiffness unit in N/mm (null: not known).
+ */
+export function inputXmlSourceAxes(xmlText){
+  let root={},model={},length=null,stiff=null;
+  const types=[];
+  const admitted=scanOriginalInputXmlStructure(String(xmlText??''),{onTag(name,raw,frames){
+    if(!frames.length)root=attributesOf(raw);
+    else if(name==='PIPINGMODEL')model=attributesOf(raw);
+    else if(name==='LENGTH'&&frames.at(-1).name==='UNITS')length=attributesOf(raw);
+    else if(name==='TRANS_STIFF'&&frames.at(-1).name==='UNITS')stiff=attributesOf(raw);
+    else if(name==='RESTRAINT'&&frames[2]?.name==='PIPINGELEMENT'){
+      const {NODE,TYPE}=attributesOf(raw);
+      if(statedNumber(NODE)!==null)types.push(statedNumber(TYPE));
+    }
+  }});
+  const restraints={numbering:'INPUT_XML',
+    stiffnessPerMm:{'N/MM':1,'N/CM':0.1}[(stiff?.LABEL??'').replace(/[\s.]/g,'').toUpperCase()]??null};
+  if(!admitted)return {up:'+Y',plantNorth:null,problem:INPUT_XML_AXES_CODES.UP,restraints};
+  const unitProblem=length&&!/^\s*mm\.?\s*$/i.test(length.LABEL??'')?INPUT_XML_AXES_CODES.UNIT:null;
+  if(isXmlToCiiDebugExport(root,model))
+    return {up:'+Y',plantNorth:'-Z',problem:unitProblem,restraints:{...restraints,numbering:'CII'}};
+  const north={x:statedNumber(model.NORTH_X),y:statedNumber(model.NORTH_Y),z:statedNumber(model.NORTH_Z)};
+  const up=inputXmlUp(north,types),size=Math.hypot(north.x,north.y,north.z);
+  const along=Object.keys(north).find(k=>Math.abs(north[k])>0.9999*size);
+  return {up:up??'+Y',
+    plantNorth:along&&size>0?(north[along]<0?'-':'+')+along.toUpperCase():null,
+    problem:up?unitProblem:INPUT_XML_AXES_CODES.UP,restraints};
+}
+/** The axis a strict document was turned from: its transform says so, also without header.axes. */
+export const strictDocumentUp=doc=>doc?.coordinateFrame?.transform==='(X,Y,Z)'?'+Z':'+Y';
+/**
+ * CAESAR input-frame original X/Y/Z => hub axes, never delta-origin. up: the file's
+ * vertical axis. The turn is written out here on purpose, apart from the shared
+ * toStored: the solver uses that one, so a fault in either shows as a disagreement.
+ */
+export function absoluteInputXmlSourceWitness(attributes,endpoint,up){
   const prefix=String(endpoint).toUpperCase();
   guard(prefix==='FROM'||prefix==='TO','INPUT_XML_ALIAS_COORDINATE_UNPROVEN');
   const fields=['X','Y','Z'].map(axis=>readInputXmlSourceField(attributes,prefix+'_'+axis));
@@ -110,9 +169,10 @@ export function absoluteInputXmlSourceWitness(attributes,endpoint){
     f.decoded.trim()!=='-1.010100'&&Number.isFinite(Number(f.decoded))),
     'INPUT_XML_ALIAS_COORDINATE_UNPROVEN',
     {endpoint:prefix});
+  guard(up==='+Y'||up==='+Z','INPUT_XML_ALIAS_COORDINATE_UNPROVEN',{up});
+  const [x,y,z]=fields.map(f=>Number(f.decoded));
   return {
-    point:{x:Number(fields[0].decoded),y:-Number(fields[2].decoded),
-      z:Number(fields[1].decoded)},
+    point:up==='+Y'?{x,y:-z,z:y}:{x,y,z},
     evidence:fields.map(f=>({field:f.field,raw:f.raw,byteRange:f.byteRange})),
   };
 }
